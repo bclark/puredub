@@ -13,7 +13,7 @@ use std::{
 const CYAN: Color32 = Color32::from_rgb(97, 217, 221);
 const AMBER: Color32 = Color32::from_rgb(243, 182, 108);
 enum Event {
-    Audio(Result<(String, Audio), String>),
+    Audio(Box<Result<(Project, Audio, bool), String>>),
     Search(Result<Vec<metadata::Release>, String>),
     Release(String, Result<(String, Vec<metadata::Medium>), String>),
     Export(Result<usize, String>),
@@ -21,6 +21,7 @@ enum Event {
 
 struct PureDub {
     project: Project,
+    saved_project: Project,
     audio: Option<Arc<Audio>>,
     releases: Vec<metadata::Release>,
     media: Vec<metadata::Medium>,
@@ -60,6 +61,7 @@ impl PureDub {
         let icon = load_icon().map(|i| cc.egui_ctx.load_texture("PureDub", i, Default::default()));
         let mut app = Self {
             project: Project::default(),
+            saved_project: Project::default(),
             audio: None,
             releases: vec![],
             media: vec![],
@@ -84,7 +86,7 @@ impl PureDub {
                 .extension()
                 .is_some_and(|s| s.eq_ignore_ascii_case("wav"))
             {
-                app.import(path);
+                app.import(path, None);
             } else {
                 match std::fs::read(&path)
                     .map_err(|e| e.to_string())
@@ -92,8 +94,7 @@ impl PureDub {
                 {
                     Ok(project) => {
                         let source = project.source.clone();
-                        app.project = project;
-                        app.import(source.into());
+                        app.import(source.into(), Some(project));
                     }
                     Err(e) => app.message(Err(e)),
                 }
@@ -113,16 +114,70 @@ impl PureDub {
         }
         self.started = None;
     }
-    fn import(&mut self, path: PathBuf) {
+    fn has_unsaved_changes(&self) -> bool {
+        self.project.to_json() != self.saved_project.to_json()
+    }
+
+    fn save_project(&mut self) -> bool {
+        let Some(path) = rfd::FileDialog::new()
+            .set_file_name(format!(
+                "side-{}.puredub.json",
+                self.project.side.to_lowercase()
+            ))
+            .add_filter("PureDub JSON", &["json"])
+            .save_file()
+        else {
+            return false;
+        };
+        let result = self.project.to_json().and_then(|bytes| {
+            use std::io::Write;
+            let mut file = std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(path)
+                .map_err(|e| {
+                    format!("Choose a new project filename (existing files are protected): {e}")
+                })?;
+            file.write_all(&bytes).map_err(|e| e.to_string())
+        });
+        let saved = result.is_ok();
+        if saved {
+            self.saved_project = self.project.clone();
+        }
+        self.message(result.map(|_| {
+            "Project saved. It references the original recording; keep that WAV in place.".into()
+        }));
+        saved
+    }
+
+    fn confirm_leave(&mut self) -> bool {
+        if !self.has_unsaved_changes() {
+            return true;
+        }
+        match rfd::MessageDialog::new()
+            .set_title("Unsaved PureDub changes")
+            .set_description("Save your project before continuing?\nYes: save to a new project file.\nNo: discard unsaved changes.\nCancel: keep working.")
+            .set_level(rfd::MessageLevel::Warning)
+            .set_buttons(rfd::MessageButtons::YesNoCancel)
+            .show()
+        {
+            rfd::MessageDialogResult::Yes => self.save_project(),
+            rfd::MessageDialogResult::No => true,
+            _ => false,
+        }
+    }
+
+    fn import(&mut self, path: PathBuf, project: Option<Project>) {
         self.stop();
-        self.audio = None;
         self.busy = true;
-        self.status = "Reading WAV and building waveform…".into();
+        self.status = "Reading WAV and building waveform...".into();
         self.error = false;
         let tx = self.tx.clone();
+        let opened_project = project.is_some();
+        let project = project.unwrap_or_else(|| self.project.clone());
         std::thread::spawn(move || {
-            let result = Audio::load(&path).map(|a| (path.to_string_lossy().into(), a));
-            let _ = tx.send(Event::Audio(result));
+            let result = load_side(&path, project, opened_project);
+            let _ = tx.send(Event::Audio(Box::new(result)));
         });
     }
     fn events(&mut self) {
@@ -130,14 +185,15 @@ impl PureDub {
             self.busy = false;
             match event {
                 Event::Audio(r) => {
-                    match r {
-                        Ok((path, a)) => {
-                            self.project.source = path;
-                            self.project.end = if self.project.end.is_empty() {
-                                time(a.duration())
-                            } else {
-                                self.project.end.clone()
-                            };
+                    match *r {
+                        Ok((project, a, opened_project)) => {
+                            self.project = project;
+                            if opened_project {
+                                self.saved_project = self.project.clone();
+                                self.releases.clear();
+                                self.media.clear();
+                            }
+                            self.selected = 0;
                             self.cursor = 0.0;
                             self.message(Ok(format!("Imported {} · {} Hz · {}-bit · {} channels · {} full-scale samples",time(a.duration()),a.spec().sample_rate,a.spec().bits_per_sample,a.spec().channels,a.full_scale_samples())));
                             self.audio = Some(Arc::new(a));
@@ -206,60 +262,35 @@ impl PureDub {
         Ok("Suggested starts are ready. Listen across each cut before exporting; the last track ends at Side end.".into())
     }
     fn files(&mut self, ui: &mut egui::Ui) {
-        if ui.button("Import side WAV…").clicked() {
-            if let Some(p) = rfd::FileDialog::new()
+        if ui.button("Import side WAV…").clicked()
+            && let Some(p) = rfd::FileDialog::new()
                 .add_filter("PCM WAV", &["wav"])
                 .pick_file()
-            {
-                self.project.end.clear();
-                for track in &mut self.project.tracks {
-                    if track.side == self.project.side {
-                        track.start.clear();
-                    }
-                }
-                self.import(p);
-            }
+            && self.confirm_leave()
+        {
+            self.import(p, None);
         }
-        if ui.button("Open project…").clicked() {
-            if let Some(p) = rfd::FileDialog::new()
+        if ui.button("Open project…").clicked()
+            && let Some(p) = rfd::FileDialog::new()
                 .add_filter("PureDub JSON", &["json"])
                 .pick_file()
-            {
-                let r = (|| {
-                    let p = Project::from_json(&std::fs::read(p).map_err(|e| e.to_string())?)?;
-                    Ok(p)
-                })();
-                match r {
-                    Ok(p) => {
-                        let source = p.source.clone();
-                        self.project = p;
-                        self.import(source.into());
+        {
+            let r = (|| {
+                let p = Project::from_json(&std::fs::read(p).map_err(|e| e.to_string())?)?;
+                Ok(p)
+            })();
+            match r {
+                Ok(p) => {
+                    let source = p.source.clone();
+                    if self.confirm_leave() {
+                        self.import(source.into(), Some(p));
                     }
-                    Err(e) => self.message(Err(e)),
                 }
+                Err(e) => self.message(Err(e)),
             }
         }
-        if ui.button("Save project…").clicked() {
-            if let Some(p) = rfd::FileDialog::new()
-                .set_file_name("side-a.puredub.json")
-                .add_filter("PureDub JSON", &["json"])
-                .save_file()
-            {
-                let r = self.project.to_json().and_then(|b| {
-                    use std::io::Write;
-                    let mut file = std::fs::OpenOptions::new()
-                        .write(true)
-                        .create_new(true)
-                        .open(p)
-                        .map_err(|e| {
-                            format!(
-                                "Choose a new project filename (existing files are protected): {e}"
-                            )
-                        })?;
-                    file.write_all(&b).map_err(|e| e.to_string())
-                });
-                self.message(r.map(|_|"Project saved. It references the original recording; keep that WAV in place.".into()));
-            }
+        if ui.button("Save project...").clicked() {
+            self.save_project();
         }
     }
     fn release_panel(&mut self, ui: &mut egui::Ui) {
@@ -387,21 +418,21 @@ impl PureDub {
                 .enumerate()
                 .filter(|(_, t)| t.side == self.project.side)
             {
-                if let Ok(s) = parse_time(&t.start) {
-                    if s <= a.duration() {
-                        let x = rect.left() + (s / a.duration()) as f32 * rect.width();
-                        painter.line_segment(
-                            [egui::pos2(x, rect.top()), egui::pos2(x, rect.bottom())],
-                            egui::Stroke::new(1.5_f32, AMBER),
-                        );
-                        painter.text(
-                            egui::pos2(x + 3.0, rect.top() + 5.0),
-                            egui::Align2::LEFT_TOP,
-                            format!("{}", i + 1),
-                            egui::FontId::monospace(12.0),
-                            AMBER,
-                        );
-                    }
+                if let Ok(s) = parse_time(&t.start)
+                    && s <= a.duration()
+                {
+                    let x = rect.left() + (s / a.duration()) as f32 * rect.width();
+                    painter.line_segment(
+                        [egui::pos2(x, rect.top()), egui::pos2(x, rect.bottom())],
+                        egui::Stroke::new(1.5_f32, AMBER),
+                    );
+                    painter.text(
+                        egui::pos2(x + 3.0, rect.top() + 5.0),
+                        egui::Align2::LEFT_TOP,
+                        format!("{}", i + 1),
+                        egui::FontId::monospace(12.0),
+                        AMBER,
+                    );
                 }
             }
             let x = rect.left() + (self.cursor / a.duration()) as f32 * rect.width();
@@ -409,12 +440,12 @@ impl PureDub {
                 [egui::pos2(x, rect.top()), egui::pos2(x, rect.bottom())],
                 egui::Stroke::new(2.0_f32, Color32::WHITE),
             );
-            if response.clicked() {
-                if let Some(pos) = response.interact_pointer_pos() {
-                    let seconds = ((pos.x - rect.left()) / rect.width()) as f64 * a.duration();
-                    self.stop();
-                    self.cursor = seconds;
-                }
+            if response.clicked()
+                && let Some(pos) = response.interact_pointer_pos()
+            {
+                let seconds = ((pos.x - rect.left()) / rect.width()) as f64 * a.duration();
+                self.stop();
+                self.cursor = seconds;
             }
         } else {
             painter.text(
@@ -558,10 +589,10 @@ impl PureDub {
                         .as_ref()
                         .is_some_and(|t| t.side == self.project.side),
                 |ui| {
-                    if ui.button("Set start at cursor").clicked() {
-                        if let Some(t) = self.project.tracks.get_mut(self.selected) {
-                            t.start = time(self.cursor);
-                        }
+                    if ui.button("Set start at cursor").clicked()
+                        && let Some(t) = self.project.tracks.get_mut(self.selected)
+                    {
+                        t.start = time(self.cursor);
                     }
                     if ui.button("Listen across cut").clicked() {
                         let r = (|| {
@@ -583,22 +614,20 @@ impl PureDub {
                     egui::Button::new(RichText::new("Export side as FLAC…").color(CYAN)),
                 )
                 .clicked()
-            {
-                if let Some(parent) = rfd::FileDialog::new()
+                && let Some(parent) = rfd::FileDialog::new()
                     .set_title("Choose parent folder; PureDub creates a new album/side folder")
                     .pick_folder()
-                {
-                    let a = self.audio.as_ref().unwrap().clone();
-                    let p = self.project.clone();
-                    let tx = self.tx.clone();
-                    self.busy = true;
-                    self.error = false;
-                    self.stop();
-                    self.status = "Encoding tagged FLAC tracks… Keep PureDub open.".into();
-                    std::thread::spawn(move || {
-                        let _ = tx.send(Event::Export(audio::export(&p, &a, &parent)));
-                    });
-                }
+            {
+                let a = self.audio.as_ref().unwrap().clone();
+                let p = self.project.clone();
+                let tx = self.tx.clone();
+                self.busy = true;
+                self.error = false;
+                self.stop();
+                self.status = "Encoding tagged FLAC tracks… Keep PureDub open.".into();
+                std::thread::spawn(move || {
+                    let _ = tx.send(Event::Export(audio::export(&p, &a, &parent)));
+                });
             }
             ui.small("No fades, resampling or normalization. Original PCM samples preserved.");
         });
@@ -608,6 +637,16 @@ impl PureDub {
 impl eframe::App for PureDub {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
         self.events();
+        if ctx.input(|i| i.viewport().close_requested()) {
+            if self.busy {
+                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                self.message(Err(
+                    "Wait for the current operation to finish before closing PureDub.".into(),
+                ));
+            } else if !self.confirm_leave() {
+                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            }
+        }
         if let Some(started) = self.started {
             if self.sink.as_ref().is_some_and(|s| !s.empty()) {
                 self.cursor = (self.playback_start + started.elapsed().as_secs_f64())
@@ -624,6 +663,9 @@ impl eframe::App for PureDub {
                     ui.image((icon.id(), Vec2::splat(44.0)));
                 }
                 ui.label(RichText::new("PureDub").size(30.0).strong());
+                if self.has_unsaved_changes() {
+                    ui.label(RichText::new("Unsaved changes").color(AMBER));
+                }
                 ui.add_space(10.0);
                 ui.label("Faithful tape capture. Tracks made simple.");
             });
@@ -662,6 +704,27 @@ impl eframe::App for PureDub {
     }
 }
 
+// Prepare the replacement completely before changing the visible session.
+fn load_side(
+    path: &std::path::Path,
+    mut project: Project,
+    opened_project: bool,
+) -> Result<(Project, Audio, bool), String> {
+    let audio = Audio::load(path)?;
+    if !opened_project {
+        project.end = time(audio.duration());
+        for track in &mut project.tracks {
+            if track.side == project.side {
+                track.start.clear();
+            }
+        }
+    } else if project.end.is_empty() {
+        project.end = time(audio.duration());
+    }
+    project.source = path.to_string_lossy().into();
+    Ok((project, audio, opened_project))
+}
+
 fn load_icon() -> Option<egui::ColorImage> {
     let image = image::load_from_memory(include_bytes!("../assets/puredub.png"))
         .ok()?
@@ -691,4 +754,140 @@ fn main() -> eframe::Result {
         },
         Box::new(|cc| Ok(Box::new(PureDub::new(cc)))),
     )
+}
+
+#[cfg(test)]
+mod session_tests {
+    use super::*;
+
+    #[test]
+    fn replacement_loads_preserve_edits_on_failure_and_reset_only_imported_side() {
+        let root = std::env::temp_dir().join(format!(
+            "puredub-session-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir(&root).unwrap();
+        let source = root.join("synthetic.wav");
+        let mut writer = hound::WavWriter::create(
+            &source,
+            hound::WavSpec {
+                channels: 1,
+                sample_rate: 8000,
+                bits_per_sample: 16,
+                sample_format: hound::SampleFormat::Int,
+            },
+        )
+        .unwrap();
+        for _ in 0..8000 {
+            writer.write_sample(0i16).unwrap();
+        }
+        writer.finalize().unwrap();
+        let saved = Project {
+            source: "original.wav".into(),
+            end: "0:00.900".into(),
+            tracks: vec![
+                Track {
+                    side: "A".into(),
+                    start: "0:00.100".into(),
+                    ..Default::default()
+                },
+                Track {
+                    side: "B".into(),
+                    start: "0:00.200".into(),
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        };
+        let mut current = saved.clone();
+        current.tracks[0].title = "Edited title".into();
+        let before = current.clone();
+        std::fs::write(root.join("invalid.wav"), b"invalid WAV").unwrap();
+        for path in [root.join("missing.wav"), root.join("invalid.wav")] {
+            for opened in [false, true] {
+                assert!(load_side(&path, current.clone(), opened).is_err());
+                assert_eq!(current.to_json(), before.to_json());
+                assert_ne!(current.to_json(), saved.to_json());
+            }
+        }
+        let (imported, audio, opened) = load_side(&source, current.clone(), false).unwrap();
+        assert!(!opened);
+        assert_eq!(audio.duration(), 1.0);
+        assert_eq!(imported.end, "0:01.000");
+        assert_eq!(imported.tracks[0].start, "");
+        assert_eq!(imported.tracks[1].start, current.tracks[1].start);
+        assert_eq!(imported.tracks[1].title, current.tracks[1].title);
+        assert_eq!(imported.tracks[0].title, "Edited title");
+        current.source = source.to_string_lossy().into();
+        let (reopened, _, opened) = load_side(&source, current.clone(), true).unwrap();
+        assert!(opened);
+        assert_eq!(reopened.to_json(), current.to_json());
+        let (tx, rx) = mpsc::channel();
+        let mut app = PureDub {
+            project: current.clone(),
+            saved_project: saved.clone(),
+            audio: Some(Arc::new(audio)),
+            releases: vec![],
+            media: vec![],
+            tx,
+            rx,
+            busy: true,
+            status: String::new(),
+            error: false,
+            request_after: Instant::now(),
+            selected: 1,
+            cursor: 0.25,
+            quiet_snap: true,
+            output: None,
+            sink: None,
+            playback_start: 0.0,
+            started: None,
+            icon: None,
+        };
+        let original_audio = app.audio.clone().unwrap();
+        app.tx
+            .send(Event::Audio(Box::new(
+                Err("Cannot load replacement".into()),
+            )))
+            .unwrap();
+        app.events();
+        assert_eq!(app.project.to_json(), current.to_json());
+        assert_eq!(app.saved_project.to_json(), saved.to_json());
+        assert!(Arc::ptr_eq(app.audio.as_ref().unwrap(), &original_audio));
+        assert_eq!(app.cursor, 0.25);
+        assert_eq!(app.selected, 1);
+        assert!(app.has_unsaved_changes());
+        assert!(app.error);
+        assert!(!app.busy);
+        app.saved_project = current.clone();
+        assert!(!app.has_unsaved_changes());
+        app.project.album = "Changed".into();
+        assert!(app.has_unsaved_changes());
+        app.project.album = current.album.clone();
+        assert!(!app.has_unsaved_changes());
+        app.tx
+            .send(Event::Audio(Box::new(load_side(
+                &source,
+                current.clone(),
+                true,
+            ))))
+            .unwrap();
+        app.events();
+        assert!(!app.has_unsaved_changes());
+        assert_eq!(app.project.to_json(), current.to_json());
+        assert_eq!(app.cursor, 0.0);
+        app.tx
+            .send(Event::Audio(Box::new(load_side(&source, current, false))))
+            .unwrap();
+        app.events();
+        assert!(app.has_unsaved_changes());
+        assert_eq!(app.project.tracks[0].start, "");
+        std::fs::remove_file(&source).unwrap();
+        std::fs::remove_file(root.join("invalid.wav")).unwrap();
+        std::fs::remove_dir(&root).unwrap();
+    }
 }

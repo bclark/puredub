@@ -2843,6 +2843,7 @@ name = "puredub"
 version = "0.1.0"
 dependencies = [
  "eframe",
+ "hound",
  "image",
  "puredub-core",
  "release-metadata",
