@@ -14,7 +14,7 @@ A Rust desktop workbench for turning commercially released cassette recordings i
 - Waveform navigation and 10-second playback; audition across a proposed cut.
 - Editable titles, durations, side assignments and millisecond start positions.
 - Suggest boundaries from published durations, optionally searching ±8 seconds for a sustained quiet region. Suggestions always need listening review.
-- Save/reopen a side project, referencing the original recording.
+- Save/reopen a side project, referencing the original recording. Unsaved edits are marked, with a save/discard/cancel prompt before switching recordings, opening projects or closing. Failed loads preserve the current session.
 - Export one side to a **new** folder of numbered FLAC files with artist, album, year and track tags. No overwrites, processing, resampling or fades. Failed exports retain partial files and explain where they are.
 
 Live recording, album artwork retrieval, fingerprinting, float-WAV/FLAC import, zoomable waveform and signed installers are not implemented yet. Verify stereo capture hardware before live recording work. This is an early preview, not a production archival tool.

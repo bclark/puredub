@@ -6,7 +6,7 @@ use lofty::{
 use serde::{Deserialize, Serialize};
 use std::{fs, path::Path, sync::Arc};
 
-#[derive(Clone, Serialize, Deserialize, Default)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Default)]
 pub struct Track {
     pub title: String,
     pub side: String,
@@ -14,7 +14,7 @@ pub struct Track {
     pub start: String,
 }
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Project {
     pub version: u32,
     pub source: String,
