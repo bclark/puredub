@@ -1,6 +1,5 @@
 package com.puredub.android
 
-import android.app.ActivityManager
 import android.app.Application
 import android.content.Context
 import android.media.AudioAttributes
@@ -58,16 +57,10 @@ class PureDubViewModel(application: Application) : AndroidViewModel(application)
             val project = DubProject.fromJson(saved.getJSONObject("project"))
             val info = withContext(Dispatchers.IO) {
                 check(File(project.source).exists()) { "The cached source is missing. Reimport the WAV to relink this project." }
-                AudioInfo.fromJson(NativeCore.call("load", "path" to project.source, "budget" to memoryBudget()) as JSONObject)
+                AudioInfo.fromJson(NativeCore.call("load", "path" to project.source) as JSONObject)
             }
             state = state.copy(project = project, audio = info, sourceName = saved.optString("source_name"), sourceUri = saved.optString("source_uri"))
         }
-    }
-
-    private fun memoryBudget(): Long {
-        val memory = ActivityManager.MemoryInfo()
-        (app.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(memory)
-        return (memory.availMem / 3).coerceIn(64L * 1_048_576, 768L * 1_048_576)
     }
 
     private fun task(label: String, action: suspend () -> Unit) {
@@ -139,11 +132,11 @@ class PureDubViewModel(application: Application) : AndroidViewModel(application)
                         val count = input.read(buffer)
                         if (count < 0) break
                         total += count
-                        check(total <= 2_000_000_000) { "Import supports WAV files up to 2 GB." }
+                        check(total <= 4_294_967_303L) { "Import supports RIFF WAV files up to 4 GiB. RF64 is not supported." }
                         output.write(buffer, 0, count)
                     }
                 }} ?: error("Could not open this WAV. Choose a locally available file.")
-                Triple(source, nameOf(uri), AudioInfo.fromJson(NativeCore.call("load", "path" to source.absolutePath, "budget" to memoryBudget()) as JSONObject))
+                Triple(source, nameOf(uri), AudioInfo.fromJson(NativeCore.call("load", "path" to source.absolutePath) as JSONObject))
             } catch (e: Exception) { source.delete(); throw e }
         }
         val (source, name, info) = imported
@@ -211,7 +204,7 @@ class PureDubViewModel(application: Application) : AndroidViewModel(application)
             DubProject.fromJson(NativeCore.call("project", "project" to raw) as JSONObject) to raw.optString("android_source_name")
         }
         if (File(project.source).exists() && File(project.source).canonicalPath.startsWith(File(app.filesDir, "sources").canonicalPath + File.separator)) {
-            val info = withContext(Dispatchers.IO) { AudioInfo.fromJson(NativeCore.call("load", "path" to project.source, "budget" to memoryBudget()) as JSONObject) }
+            val info = withContext(Dispatchers.IO) { AudioInfo.fromJson(NativeCore.call("load", "path" to project.source) as JSONObject) }
             val name = savedName.ifBlank { sourceNames.getString(project.source, null) ?: File(project.source).name }
             state = state.copy(project = project, audio = info, sourceName = name, sourceUri = "", cursor = 0.0, selected = 0, message = "Project opened.")
             persist()

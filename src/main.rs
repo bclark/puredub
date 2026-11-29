@@ -241,10 +241,15 @@ impl PureDub {
         let first = a.frame(start) * ch;
         let last = a.frame((start + seconds).min(a.duration())) * ch;
         let scale = (1u32 << (a.spec().bits_per_sample - 1)) as f32;
-        let samples: Vec<f32> = a.samples()[first..last]
-            .iter()
-            .map(|s| *s as f32 / scale)
-            .collect();
+        let mut samples = Vec::with_capacity(last - first);
+        for frame in (first / ch..last / ch).step_by(audio::MAX_READ_FRAMES) {
+            let count = (last / ch - frame).min(audio::MAX_READ_FRAMES);
+            samples.extend(
+                a.read_frames(frame, count)?
+                    .into_iter()
+                    .map(|s| s as f32 / scale),
+            );
+        }
         sink.append(rodio::buffer::SamplesBuffer::new(
             a.spec().channels,
             a.spec().sample_rate,

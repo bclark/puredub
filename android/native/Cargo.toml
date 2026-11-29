@@ -10,7 +10,7 @@ name = "puredub_android"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-puredub-core = { git = "https://github.com/bclark/puredub-core", rev = "8337b561c76106b3e1da3684da668140127cd0d3" }
+puredub-core = { git = "https://github.com/bclark/puredub-core", rev = "788b70b71ef6c5d83ea5899785cfe584cf36f90b" }
 release-metadata = { git = "https://github.com/bclark/release-metadata", rev = "0fb57628774cbfea148a965bb2b5f3c81b3296c5", features = ["musicbrainz"] }
 serde_json = "1"
 hound = "3.5"
