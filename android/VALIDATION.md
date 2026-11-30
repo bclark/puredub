@@ -56,3 +56,27 @@ export, and Scarlett stereo capture still need validation.
 This is a development-signed preview. Different builders' debug signing keys can
 differ; installing one over another may require uninstalling, which removes
 private working copies. Keep source recordings and exported project documents.
+
+
+## Streaming recording validation
+
+The Core 0.2 integration was checked on the Windows development host with synthetic
+WAVs; it does not add new phone or Scarlett evidence to the device results above.
+
+- A full 45-minute stereo 24-bit WAV at 48 kHz (777,600,068 bytes) imported and
+  exported with 1,224,196 bytes of additional peak Rust allocations, including
+  sample-by-sample verification. This measures Rust allocations, not total RAM.
+- Core tests cover full-scale 16/24-bit signals, contiguous cuts, tags, overwrite
+  refusal, truncated/changed sources, bounded ranges, padded 24-bit containers and
+  final FLAC blocks shorter than 16 frames.
+- Windows desktop test/build and Clippy with warnings denied passed.
+- Android JNI end-to-end test and native Clippy passed; both Android ABIs, debug
+  app/instrumentation APKs, Kotlin unit tests and lint built successfully.
+- No recording interface was connected for these checks. Real cassette captures,
+  large-file Android document-provider imports and phone performance still need
+  device validation. Background export and process-death recovery remain deferred.
+
+A second Windows release run used a 60-minute stereo 24-bit WAV at 96 kHz:
+2,073,600,068 source bytes and 1,355,265 bytes of additional peak Rust allocations.
+Import, whole-side FLAC export and comparison of every decoded sample passed.
+The fixture was synthetic; this is not a phone performance or hardware-capture test.

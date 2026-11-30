@@ -2854,8 +2854,8 @@ dependencies = [
 
 [[package]]
 name = "puredub-core"
-version = "0.1.0"
-source = "git+https://github.com/bclark/puredub-core?rev=8337b561c76106b3e1da3684da668140127cd0d3#8337b561c76106b3e1da3684da668140127cd0d3"
+version = "0.2.0"
+source = "git+https://github.com/bclark/puredub-core?rev=788b70b71ef6c5d83ea5899785cfe584cf36f90b#788b70b71ef6c5d83ea5899785cfe584cf36f90b"
 dependencies = [
  "claxon",
  "flacenc",

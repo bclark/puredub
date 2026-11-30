@@ -10,7 +10,7 @@ A Rust desktop workbench for turning commercially released cassette recordings i
 
 - Windows/macOS GUI built with egui/eframe, entirely in Rust.
 - Search MusicBrainz cassette editions and choose the exact cassette medium.
-- Import mono/stereo 16-bit or 24-bit integer PCM WAV (8–192 kHz, maximum 2 GB).
+- Import mono/stereo 16-bit or 24-bit integer PCM WAV (8–192 kHz, RIFF WAV up to approximately 4 GiB; FLAC export through 96 kHz).
 - Waveform navigation and 10-second playback; audition across a proposed cut.
 - Editable titles, durations, side assignments and millisecond start positions.
 - Suggest boundaries from published durations, optionally searching ±8 seconds for a sustained quiet region. Suggestions always need listening review.
@@ -55,7 +55,7 @@ An analog cassette cannot be extracted bit-perfectly like a CD. PureDub can pres
 
 Audio remains local. Only explicit release searches/lookups contact MusicBrainz over HTTPS with an identifying User-Agent and at most one request per 1.1 seconds per app instance. Hyperlinks open external websites. MusicBrainz edition metadata may be incomplete or inaccurate; review it. Metadata attribution: [MusicBrainz](https://musicbrainz.org/doc/About/Data_License).
 
-Import currently loads one side into RAM (24-bit PCM expands to i32). Busy work runs off the UI thread; keep the app open until it completes. No background service, telemetry or account requirement.
+Import scans WAV audio in bounded chunks and retains compact waveform/quiet-region summaries. Previews read only the requested region; FLAC export writes and verifies bounded chunks. Keep the source WAV unchanged while open. Busy work runs off the UI thread; keep the app open until it completes. No background service, telemetry or account requirement.
 
 ## Development
 

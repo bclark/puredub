@@ -73,8 +73,8 @@ $env:ANDROID_SERIAL = "<device-serial>"
 .\gradlew.bat :app:connectedDebugAndroidTest
 ```
 
-The native test covers synthetic WAV loading, cut suggestions, previews, memory
-budget rejection and sample-verified export. The instrumented test crosses JNI,
+The native test covers synthetic WAV loading, cut suggestions, previews, invalid-source
+rejection and sample-verified export. The instrumented test crosses JNI,
 edits cuts, recreates the activity and exports FLACs. No test makes MusicBrainz
 requests. Real tape/Scarlett capture is separate evidence.
 
@@ -92,11 +92,13 @@ uploads the debug APK using `.github/workflows/android.yml` in the parent repo.
 - MusicBrainz is optional at runtime. Choosing manual mode never contacts it.
   Other services can implement the metadata library's provider contract; this
   client currently offers manual entry and MusicBrainz only.
-- Import supports mono/stereo 16/24-bit integer PCM WAV, 8–192 kHz, up to 2 GB.
-  Samples currently expand to `i32` in native RAM. Before decoding, the app checks
-  estimated sample memory against a conservative device budget (one third of
-  currently available memory, at most 768 MiB). Large sides may need shorter WAVs;
-  chunked processing in Core remains future work.
+- Import supports mono/stereo 16/24-bit integer PCM RIFF WAV, 8–192 kHz,
+  up to approximately 4 GiB. RF64 is unsupported. The pinned encoder limits
+  FLAC export to 96 kHz; higher-rate imports receive an explicit export error.
+  The private WAV stays on disk. Rust scans bounded chunks for waveform and
+  quiet summaries, reads preview ranges, and writes/verifies FLAC incrementally.
+  Full cassette sides no longer need full-side PCM memory. Sufficient local and
+  destination disk space is still required, and processing time grows with length.
 - All audio work runs off the UI thread. Keep the app open during exports; there
   is no foreground export service, resumable copy or cancellation API yet. Failed
   output is retained and its location is reported. Native verification occurs

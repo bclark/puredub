@@ -39,7 +39,7 @@ without forcing Core to depend on the metadata crate.
 ## Compatibility
 
 Version-1 project JSON and the desktop command-line/file workflows are retained.
-Both libraries are 0.1 APIs. Each is released separately, and this app pins the
+Core uses the 0.2 streaming API; metadata remains a 0.1 API. Each is released separately, and this app pins the
 exact tested Git revisions. Neither has been published to crates.io yet.
 
 Windows synthetic tests and desktop compilation are checked locally. Both library
@@ -56,13 +56,18 @@ actual WAV sample rate/bit depth, and test reviewed cuts and FLAC reassembly.
 Report real hardware evidence separately from the current synthetic fixtures.
 Live recording integration is still separate work.
 
-The Android consumer uses the existing public Rust APIs without requiring library
-changes. Its app-specific bridge keeps native audio resident while returning only
+The Android consumer uses Core's bounded-read API. Its app-specific bridge keeps a
+seekable WAV handle and compact analysis in Rust while returning only
 waveform/format metadata to Kotlin. Preview samples are bounded temporary float
 PCM; exported samples remain unchanged integers. Android document access stages
 WAVs privately, and verified FLACs are copied to a new destination folder with a
 second byte-level hash check.
 
-Long high-resolution sides still expand to `i32` in RAM. Android checks a safe
-memory budget before decoding; chunked processing and background export remain
-follow-up library/client work. There is no live recorder or iOS client yet.
+Import scans PCM in bounded chunks and retains waveform/quiet summaries. Previews
+read only short ranges. Export writes each FLAC frame immediately, finalizes its
+header and MD5, tags, and compares every decoded sample against bounded source
+reads. RIFF WAVs up to approximately 4 GiB are accepted; RF64 is unsupported. The
+pinned encoder limits FLAC export to 96 kHz. Android retains its private source
+copy and hashes verified destination copies. Disk capacity and processing time
+still grow with recording length; background export remains future work. There
+is no live recorder or iOS client yet.

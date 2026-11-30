@@ -28,17 +28,7 @@ fn provider() -> Result<&'static MusicBrainz, String> {
         .map_err(Clone::clone)
 }
 
-fn load(session: &mut Session, path: &Path, budget: u64) -> Result<Value, String> {
-    let reader = hound::WavReader::open(path).map_err(|e| e.to_string())?;
-    let required = reader.len() as u64 * 4;
-    if required > budget {
-        return Err(format!(
-            "This recording needs {} MB of sample memory; the current safe budget is {} MB. Import a shorter WAV. Long recordings need chunked processing in a future version.",
-            required / 1_048_576,
-            budget / 1_048_576
-        ));
-    }
-    drop(reader);
+fn load(session: &mut Session, path: &Path) -> Result<Value, String> {
     let audio = Audio::load(path)?;
     let info = json!({
         "duration": audio.duration(), "sample_rate": audio.spec().sample_rate,
@@ -55,11 +45,7 @@ fn dispatch(session: &mut Session, request: &Value) -> Result<Value, String> {
             session.audio = None;
             Ok(json!({}))
         }
-        "load" => load(
-            session,
-            Path::new(text(request, "path")?),
-            request["budget"].as_u64().unwrap_or(64 * 1_048_576),
-        ),
+        "load" => load(session, Path::new(text(request, "path")?)),
         "demo" => {
             let path = Path::new(text(request, "path")?);
             let file = fs::OpenOptions::new()
@@ -89,7 +75,7 @@ fn dispatch(session: &mut Session, request: &Value) -> Result<Value, String> {
                 }
             }
             writer.finalize().map_err(|e| e.to_string())?;
-            load(session, path, 64 * 1_048_576)
+            load(session, path)
         }
         "suggest" => {
             let audio = session.audio.as_ref().ok_or("Import a WAV first.")?;
@@ -136,10 +122,14 @@ fn dispatch(session: &mut Session, request: &Value) -> Result<Value, String> {
             let mut output = std::io::BufWriter::new(
                 fs::File::create(text(request, "path")?).map_err(|e| e.to_string())?,
             );
-            for &sample in &audio.samples()[first..last] {
-                output
-                    .write_all(&(sample as f32 / scale).to_le_bytes())
-                    .map_err(|e| e.to_string())?;
+            for frame in (first / channels..last / channels).step_by(puredub_core::MAX_READ_FRAMES)
+            {
+                let count = (last / channels - frame).min(puredub_core::MAX_READ_FRAMES);
+                for sample in audio.read_frames(frame, count)? {
+                    output
+                        .write_all(&(sample as f32 / scale).to_le_bytes())
+                        .map_err(|e| e.to_string())?;
+                }
             }
             output.flush().map_err(|e| e.to_string())?;
             Ok(
@@ -193,7 +183,7 @@ mod android {
             Ok(Ok(data)) => json!({"ok": true, "data": data}),
             Ok(Err(error)) => json!({"ok": false, "error": error}),
             Err(_) => {
-                json!({"ok": false, "error": "Audio processing failed. Restart PureDub and try a shorter recording."})
+                json!({"ok": false, "error": "Audio processing failed. Restart PureDub and reopen the recording."})
             }
         };
         match env.new_string(response.to_string()) {
@@ -270,7 +260,7 @@ mod tests {
         assert!(
             dispatch(
                 &mut session,
-                &json!({"op": "load", "path": source, "budget": 1})
+                &json!({"op": "load", "path": root.join("missing.wav")})
             )
             .is_err()
         );
@@ -289,6 +279,7 @@ mod tests {
             )
             .is_err()
         );
+        drop(session);
         fs::remove_dir_all(root).unwrap();
     }
 }
