@@ -64,3 +64,27 @@ The editor has a whole-workbench vertical scrolling fallback for smaller windows
 visual inspection was performed at approximately 1242×880. The original navy,
 cyan and amber design is retained. No recording helper or Android changes were
 needed for this follow-up.
+
+## Simplified Review layout
+
+The next Review-only pass replaces the permanent release sidebar and always-open
+editing table with a current-side track list beside the selected-cut waveform.
+Album details/MusicBrainz lookup and Advanced start collapsed. Advanced retains
+the overview, fine timing, editable track table, cross-side view and cut suggestions.
+The first-track start and last-track end remain contextual primary controls.
+
+Checked in a separate Windows preview with the saved Side B project:
+
+- Tracks 09–16 appear in the primary list; selecting Otha Fish shows the Side
+  ends field at 30:28.000, while the first track shows First track begins.
+- The default 1242×880 view shows the list, selected-cut detail, audition,
+  Repeat/Stop, earlier/later controls, navigation, Advanced and the existing
+  export action. The original unsaved app session was preserved.
+- Advanced opens to Recording overview, Fine adjustment, Edit track details and
+  Suggest track starts. The native tree confirms span/centering, ±10/100 ms,
+  Cursor/Seek and 10-second playback controls remain available in Fine adjustment.
+- Move start later changes 0:00.000 to 0:00.100; Undo restores 0:00.000. No
+  project or source recording was written during the UI check.
+- Six existing tests and Clippy pass; the separate Windows preview compiles.
+  Recording and export processing are unchanged. Smaller-window and full NVDA
+  testing remain outside this pass.
