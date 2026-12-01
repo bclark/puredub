@@ -20,10 +20,12 @@ impl Format {
     }
 }
 
+#[derive(Clone)]
 pub struct Release {
     pub id: String,
     pub title: String,
     pub detail: String,
+    pub artist: String,
 }
 
 pub struct Medium {
@@ -52,6 +54,7 @@ pub fn search(artist: &str, album: &str, format: Format) -> Result<Vec<Release>,
             id: r.id.value,
             title: r.title,
             detail: r.detail,
+            artist: r.artist,
         })
         .collect())
 }
@@ -107,6 +110,18 @@ fn convert_media(media: Vec<release_metadata::Medium>, format: Format) -> Vec<Me
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "Requires a live MusicBrainz connection"]
+    fn live_partial_title_without_artist_finds_cd_editions() {
+        let releases = search("", "Bizarre Ride", Format::Cd).unwrap();
+        assert!(
+            releases
+                .iter()
+                .any(|r| r.title.to_lowercase().contains("bizarre ride")
+                    && r.artist.to_lowercase().contains("pharcyde"))
+        );
+    }
 
     #[test]
     fn format_filter_keeps_reference_lengths_without_guessing_cd_sides() {

@@ -45,6 +45,8 @@ The numbered step bar and Back/Continue preserve work. Existing WAVs skip levels
 
 Changing A/B changes which track rows are exported, **not** which WAV is loaded. The imported source filename is always shown. Keep original WAVs at their saved paths. Saving a project requires a new filename; existing project files and export folders are protected against overwriting.
 
+Album lookup accepts a few complete words from the title (for example **Bizarre Ride**); the full title is not required. Artist is optional and narrows the results. Search is explicit, not sent on every keystroke. Results show artist and edition details; choosing a successfully loaded result fills the full title and artist for tags. MusicBrainz matches words/phrases rather than arbitrary fragments inside a word; see its [release search documentation](https://musicbrainz.org/doc/MusicBrainz_API/Search/ReleaseSearch).
+
 If **Search cassettes** cannot find your edition, choose **Try CD track list**.
 CD results are labeled as references: titles, order, bonus tracks and lengths
 may differ from your cassette. Select a CD edition and use its medium to import

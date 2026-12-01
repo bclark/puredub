@@ -244,3 +244,20 @@ Nine tests, formatting, Clippy with warnings denied, and Windows builds pass;
 route assertions now cover Review to Save and Save back to Review for both
 new recordings and imported WAVs. Small-window/expanded-Advanced layouts can
 still need scrolling; save controls no longer contribute to Review height.
+
+## Partial-title lookup — December 1, 2026
+
+Album lookup now accepts an album title or artist individually; the artist is
+optional. The album field leads the form with partial-wording examples. Results
+retain and show the credited artist. A successful release lookup fills the full
+selected title/artist so search phrases do not become final export tags. The
+provider's existing quoted-word/phrase matching and request pacing are unchanged;
+this does not add arbitrary within-word wildcard matching or automatic requests
+on each keystroke.
+
+Nine offline tests and Clippy pass. The session test verifies full title/artist
+population and retained cassette year. An opt-in live title-only test searched
+Bizarre Ride in CD format twice; MusicBrainz returned HTTP 503 both times, so
+live results could not be validated in this pass. The ignored-by-default check
+can be retried with cargo test --locked live_partial_title_without_artist -- --ignored.
+Windows compilation succeeds. No real project or recording was modified.

@@ -23,7 +23,10 @@ const WAVE_AMBER: Color32 = Color32::from_rgb(243, 182, 108);
 enum Event {
     Audio(Box<Result<(Project, Audio, bool), String>>),
     Search(Result<Vec<metadata::Release>, String>),
-    Release(String, Result<(String, Vec<metadata::Medium>), String>),
+    Release(
+        metadata::Release,
+        Result<(String, Vec<metadata::Medium>), String>,
+    ),
     Export(Result<output::Report, String>),
     Detail(u64, Result<Vec<f32>, String>),
 }
@@ -299,14 +302,16 @@ impl PureDub {
                             } else {format!("{} {} editions found. Choose one to load its tracks.",rs.len(),self.lookup_format.name())};
                             self.releases = rs;
                         }
-                        Err(e) => self.message(Err(format!("Search failed. Check your connection and try again, or add tracks in Advanced.\n{e}"))),
+                        Err(e) => self.message(Err(format!("MusicBrainz search unavailable. Try again shortly, or enter tracks manually.\n{e}"))),
                     }
                 }
-                Event::Release(id, r) => {
+                Event::Release(release, r) => {
                     self.busy = false;
                     match r {
                         Ok((date, media)) => {
-                            self.project.release_id = id;
+                            self.project.release_id = release.id;
+                            self.project.album = release.title;
+                            if !release.artist.is_empty() {self.project.artist=release.artist;}
                             if self.lookup_format != metadata::Format::Cd || self.project.year.is_empty() {
                                 self.project.year = date;
                             }
@@ -447,18 +452,25 @@ impl PureDub {
         }
     }
     fn release_panel(&mut self, ui: &mut egui::Ui) {
-        ui.label("Find your edition, or enter its details.");
+        ui.label("Search with a few words from the album title. Artist is optional.");
         ui.add_space(6.0);
-        let label = ui.label("Artist");
-        ui.add(egui::TextEdit::singleline(&mut self.project.artist).desired_width(f32::INFINITY))
-            .labelled_by(label.id);
         let label = ui.label("Album");
-        ui.add(egui::TextEdit::singleline(&mut self.project.album).desired_width(f32::INFINITY))
-            .labelled_by(label.id);
+        ui.add(
+            egui::TextEdit::singleline(&mut self.project.album)
+                .hint_text("Full title or a few words, e.g. Bizarre Ride")
+                .desired_width(f32::INFINITY),
+        )
+        .labelled_by(label.id);
+        let label = ui.label("Artist (optional)");
+        ui.add(
+            egui::TextEdit::singleline(&mut self.project.artist)
+                .hint_text("Narrow the results by artist")
+                .desired_width(f32::INFINITY),
+        )
+        .labelled_by(label.id);
         let can_search = !self.busy
             && Instant::now() >= self.request_after
-            && !self.project.artist.trim().is_empty()
-            && !self.project.album.trim().is_empty();
+            && (!self.project.artist.trim().is_empty() || !self.project.album.trim().is_empty());
         let mut search = None;
         ui.horizontal_wrapped(|ui| {
             if ui
@@ -565,9 +577,9 @@ impl PureDub {
                     )
                     .clicked()
                 {
-                    load = Some(release.id.clone());
+                    load = Some(release.clone());
                 }
-                ui.small(&release.detail);
+                ui.small(format!("{} · {}", release.artist, release.detail));
             }
         };
         if self.media.is_empty() {
@@ -577,7 +589,7 @@ impl PureDub {
                 .id_salt(("change_edition", &self.project.release_id))
                 .show(ui, results);
         }
-        if let Some(id) = load {
+        if let Some(release) = load {
             self.busy = true;
             self.error = false;
             self.media.clear();
@@ -586,8 +598,8 @@ impl PureDub {
             let tx = self.tx.clone();
             let format = self.lookup_format;
             std::thread::spawn(move || {
-                let result = metadata::load(&id, format);
-                let _ = tx.send(Event::Release(id, result));
+                let result = metadata::load(&release.id, format);
+                let _ = tx.send(Event::Release(release, result));
             });
         }
         if !self.project.release_id.is_empty() {
@@ -2001,11 +2013,18 @@ mod session_tests {
         app.project.year = "1992".into();
         app.tx
             .send(Event::Release(
-                "cd-reference".into(),
+                metadata::Release {
+                    id: "cd-reference".into(),
+                    title: "Complete album title".into(),
+                    artist: "Complete artist name".into(),
+                    detail: String::new(),
+                },
                 Ok(("2017".into(), vec![])),
             ))
             .unwrap();
         app.events();
+        assert_eq!(app.project.album, "Complete album title");
+        assert_eq!(app.project.artist, "Complete artist name");
         assert_eq!(
             app.project.year, "1992",
             "A CD reference must not replace the cassette year"
