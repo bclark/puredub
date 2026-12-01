@@ -2849,6 +2849,8 @@ dependencies = [
  "release-metadata",
  "rfd",
  "rodio",
+ "serde",
+ "serde_json",
  "winresource",
 ]
 

@@ -21,6 +21,7 @@ jobs:
         run: |
           New-Item -ItemType Directory dist/PureDub -Force | Out-Null
           Copy-Item target/release/puredub.exe,LICENSE,README.md dist/PureDub/
+          Copy-Item capture/vendor/NAudio-LICENSE.txt dist/PureDub/
           Compress-Archive -Path dist/PureDub -DestinationPath dist/PureDub-windows.zip
       - name: Package unsigned macOS app
         if: runner.os == 'macOS'

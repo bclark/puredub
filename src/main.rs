@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 use puredub_core as audio;
+mod capture;
 mod metadata;
 
 use audio::{Audio, Project, Track, parse_time, time};
@@ -39,6 +40,8 @@ struct PureDub {
     playback_start: f64,
     started: Option<Instant>,
     icon: Option<egui::TextureHandle>,
+    capture: capture::Setup,
+    show_capture: bool,
 }
 
 impl PureDub {
@@ -79,6 +82,8 @@ impl PureDub {
             playback_start: 0.0,
             started: None,
             icon,
+            capture: capture::Setup::default(),
+            show_capture: false,
         };
         if let Some(path) = std::env::args_os().nth(1) {
             let path = PathBuf::from(path);
@@ -394,8 +399,8 @@ impl PureDub {
             );
         }
         ui.add_space(16.0);
-        ui.label(RichText::new("Live recording is next").color(AMBER));
-        ui.small("This preview imports existing recordings. A stereo capture input still needs to be verified. No noise reduction or normalization is applied.");
+        ui.label(RichText::new("Before you record").color(AMBER));
+        ui.small("Use Set recording levels to check your stereo input, listen to a sample, and leave headroom for loud passages.");
     }
     fn waveform(&mut self, ui: &mut egui::Ui) {
         let (rect, response) =
@@ -642,8 +647,25 @@ impl PureDub {
 impl eframe::App for PureDub {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
         self.events();
+        if let Some(path) = self.capture.poll() {
+            if self.confirm_leave() {
+                self.import(path, None);
+                self.show_capture = false;
+            } else {
+                self.message(Ok(format!(
+                    "Recording saved at {}. Import it when you are ready.",
+                    path.display()
+                )));
+            }
+        }
         if ctx.input(|i| i.viewport().close_requested()) {
-            if self.busy {
+            if self.capture.capturing() {
+                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                self.message(Err(
+                    "Stop the recording or wait for the 10-second sample before closing PureDub."
+                        .into(),
+                ));
+            } else if self.busy {
                 ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
                 self.message(Err(
                     "Wait for the current operation to finish before closing PureDub.".into(),
@@ -675,8 +697,30 @@ impl eframe::App for PureDub {
                 ui.label("Faithful tape capture. Tracks made simple.");
             });
             ui.add_space(6.0);
-            ui.add_enabled_ui(!self.busy, |ui| {
+            ui.add_enabled_ui(!self.busy && !self.capture.capturing(), |ui| {
                 ui.horizontal_wrapped(|ui| self.files(ui));
+            });
+            ui.horizontal(|ui| {
+                let active = self.capture.capturing();
+                if ui
+                    .add_enabled(
+                        !self.busy && !active,
+                        egui::Button::selectable(!self.show_capture, "Edit / export"),
+                    )
+                    .clicked()
+                {
+                    self.show_capture = false;
+                }
+                if ui
+                    .add_enabled(
+                        !self.busy,
+                        egui::Button::selectable(self.show_capture, "Set recording levels"),
+                    )
+                    .clicked()
+                {
+                    self.stop();
+                    self.show_capture = true;
+                }
             });
             ui.add_space(6.0);
         });
@@ -699,12 +743,18 @@ impl eframe::App for PureDub {
             .min_width(240.0)
             .max_width(360.0)
             .show(ctx, |ui| {
-                ui.add_enabled_ui(!self.busy, |ui| {
+                ui.add_enabled_ui(!self.busy && !self.capture.capturing(), |ui| {
                     egui::ScrollArea::vertical().show(ui, |ui| self.release_panel(ui));
                 });
             });
         egui::CentralPanel::default().show(ctx, |ui| {
-            ui.add_enabled_ui(!self.busy, |ui| self.workbench(ui));
+            ui.add_enabled_ui(!self.busy, |ui| {
+                if self.show_capture {
+                    self.capture.ui(ui);
+                } else {
+                    self.workbench(ui);
+                }
+            });
         });
     }
 }
@@ -852,6 +902,8 @@ mod session_tests {
             playback_start: 0.0,
             started: None,
             icon: None,
+            capture: capture::Setup::default(),
+            show_capture: false,
         };
         let original_audio = app.audio.clone().unwrap();
         app.tx
