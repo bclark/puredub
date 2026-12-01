@@ -33,3 +33,34 @@ The helper rejects unsupported native sample formats, has a bounded queue with
 an explicit overrun failure, and watches for absent callbacks. Source input is
 converted to 24-bit integer PCM; it does not certify the ADC's original precision,
 clock accuracy, uninterrupted analog playback or the sound of the tape.
+
+## Track-review and clarity follow-up
+
+The Windows review UI was checked with the saved 30:28 Side B project in a
+separate app instance, preserving the original unsaved session and WAVs.
+
+- Opening selects album track 09, filters the table to Side B and enables
+  audition immediately. The detailed waveform reads the local cut region
+  rather than reusing the coarse whole-side summary.
+- Next track selects Officer and centers its 8-second detail at 0:22.321.
+  Both the +10 ms button and Alt+Shift+Right produce 0:22.331. Undo restores
+  0:22.321 and removes the unsaved-change indication. No project was saved.
+- Loop audition continues across the selected cut beyond one six-second
+  pass and stops on request. Playback controls were exercised; audio quality
+  and the musical correctness of the cassette cuts were not assessed.
+- The native accessibility tree exposes Artist, Album, Year and Cursor names,
+  as well as numbered track title, side, reference-duration and start fields.
+  Recording setup omits the release sidebar and stale search status. Secondary
+  text uses a 14-logical-pixel minimum. NVDA and full keyboard-only completion
+  have not been tested.
+- Tests cover selected-side indices, waveform windows at recording edges,
+  cut ordering and side-end bounds, a transient beyond the first 65,536-frame
+  read chunk, history grouping/redo/track removal/list replacement, and visible
+  lock reasons for historical clipping, missing input and incomplete checks.
+- Six Rust tests, formatting and Clippy with warnings denied pass. The Windows
+  preview compiles separately so an already-running user's app need not close.
+
+The editor has a whole-workbench vertical scrolling fallback for smaller windows;
+visual inspection was performed at approximately 1242×880. The original navy,
+cyan and amber design is retained. No recording helper or Android changes were
+needed for this follow-up.

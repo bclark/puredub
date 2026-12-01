@@ -43,6 +43,41 @@ Developers can run `pwsh -File scripts/check-capture.ps1` for the optional real-
 
 Changing A/B changes which track rows are exported, **not** which WAV is loaded. The imported source filename is always shown. Keep original WAVs at their saved paths. Saving a project requires a new filename; existing project files and export folders are protected against overwriting.
 
+## Reviewing and correcting cuts
+
+Opening a side project selects its first track and shows only that side's rows,
+while retaining album track numbers (for example 09–16 on Side B). **All album
+tracks** reveals the other side for metadata edits; selecting another side does
+not load another WAV. The recording filename stays visible.
+
+Use **Previous track / Next track** or select a row. A compact recording overview
+is followed by a detailed waveform around the selected cut, with a time ruler
+and 2-, 8- or 30-second spans. The detail reads only that region in bounded
+chunks on a background thread. Click either waveform or enter an exact
+`m:ss.sss` **Cursor** position and press **Seek**. **Listen across cut** auditions
+three seconds before and after the cut (clamped at the recording edges);
+**Loop audition** repeats until stopped. Playback begins only when requested.
+
+Move the cut by 10 or 100 ms with the named buttons; **Alt+Shift+Left/Right**
+nudge it by 10 ms. **Alt+Left/Right** move the cursor by 10 ms. Nudges and
+**Set cut at cursor** keep the cut within its neighboring starts. Free-form
+start fields remain editable and export validates them. **Side trims and
+suggested starts** contains the less frequent trim/suggestion controls.
+
+**Undo / Redo** restores project edits including track removal, replacement,
+metadata, starts and side assignments (up to 100 edit groups). Consecutive
+typing in a field is grouped. History is scoped to the loaded recording and
+is reset on import/open; it is not saved into version-1 project JSON. Text
+editors retain their own editing shortcuts; Ctrl+Z / Ctrl+Shift+Z operate on
+the project when no text control has focus. Replacing an existing track list
+or set of suggested starts also explains its scope before proceeding.
+
+Recording setup hides the unrelated release panel. Meters distinguish **Live**
+levels from **Since reset** peaks, historical clipping is explicit, and a visible
+message explains exactly why the level lock is unavailable. Secondary text is
+at least 14 logical pixels; editable track fields expose their row/column names
+through AccessKit. Native screen-reader completion still requires validation.
+
 ## Build
 
 For the native Android import/edit/export preview, see

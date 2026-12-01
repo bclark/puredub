@@ -159,11 +159,26 @@ fn db(value: i32) -> f32 {
     (20.0 * ((value.max(1) as f32) / 8_388_608.0).log10()).max(-90.0)
 }
 
+fn elapsed(seconds: f64) -> String {
+    let seconds = seconds.max(0.0) as u64;
+    format!(
+        "{}:{:02}:{:02}",
+        seconds / 3600,
+        seconds / 60 % 60,
+        seconds % 60
+    )
+}
+
 fn guidance(peaks: [i32; 2], clipped: [u64; 2], seconds: f64) -> (&'static str, Color32) {
     let levels = peaks.map(db);
-    if clipped.iter().any(|n| *n > 0) || levels.iter().any(|v| *v > -1.0) {
+    if clipped.iter().any(|n| *n > 0) {
         (
-            "Too hot. Lower the player volume or interface gain, then reset the check.",
+            "Clipping occurred since the last reset. Lower the gain if needed, then reset the check and play a loud section again.",
+            HOT,
+        )
+    } else if levels.iter().any(|v| *v > -1.0) {
+        (
+            "A peak since reset came too close to clipping. Lower the gain, reset the check and try again.",
             HOT,
         )
     } else if levels.iter().any(|v| *v < -50.0) {
@@ -375,10 +390,35 @@ impl Setup {
                 .all(|v| db(*v) > -50.0 && db(*v) <= -1.0)
             && self.levels.clipped == [0, 0]
     }
+    fn lock_reason(&self) -> String {
+        if !self.connected {
+            return "Connect your audio interface to begin.".into();
+        }
+        if self.capturing() {
+            return "Wait for the sample or recording to finish before locking.".into();
+        }
+        if self.levels.clipped.iter().any(|n| *n > 0) {
+            return "Lock unavailable: clipping was detected. Reset the check after adjusting your gain.".into();
+        }
+        if self.levels.peaks.iter().any(|v| db(*v) > -1.0) {
+            return "Lock unavailable: a held peak is above −1 dBFS. Lower the gain and reset the check.".into();
+        }
+        if self.levels.peaks.iter().any(|v| db(*v) <= -50.0) {
+            return "Lock unavailable: both inputs need a signal. Press Play and check the left and right connections.".into();
+        }
+        if self.levels.seconds < 10.0 {
+            return format!(
+                "Keep playing: {:.1} more seconds needed for the baseline check.",
+                (10.0 - self.levels.seconds).max(0.0)
+            );
+        }
+        "Baseline check complete. Listen to a sample and lock when you are happy; the target range is a recommendation.".into()
+    }
     pub fn ui(&mut self, ui: &mut egui::Ui) {
         egui::ScrollArea::vertical().show(ui, |ui| {
             ui.heading("Set recording levels");
             ui.label("Play a loud section of your tape. Adjust the player volume and the gain on your audio interface.");
+            ui.label("Choose the driver for your connected audio interface—for example, Focusrite USB ASIO for a Scarlett.");
             ui.small("Windows ASIO · inputs 1 + 2 · stereo · 24-bit / 48 kHz. No automatic gain or processing.");
             ui.add_space(12.0);
             if self.session.is_none() && ui.button("Find audio inputs").clicked() {
@@ -404,14 +444,14 @@ impl Setup {
                 for (ch,label) in ["Left / input 1", "Right / input 2"].iter().enumerate() {
                     let value = db(self.levels.current[ch]);
                     let peak = db(self.levels.peaks[ch]);
-                    ui.horizontal(|ui| { ui.label(*label); ui.monospace(format!("{value:.1} dBFS   peak {peak:.1} dBFS")); });
+                    ui.horizontal_wrapped(|ui| { ui.label(*label); ui.monospace(format!("Live {value:.1} dBFS · Since reset peak {peak:.1} dBFS")); });
                     meter(ui,value,peak);
                 }
                 ui.small("Target peaks −18 to −6 dBFS    ·    More headroom above −6    ·    Clipping at 0");
                 ui.add_space(10.0);
                 let (advice,color)=guidance(self.levels.peaks,self.levels.clipped,self.levels.seconds);
                 ui.colored_label(color, advice);
-                ui.monospace(format!("Check: {:.1}s    Clipped samples L {} / R {}",self.levels.seconds,self.levels.clipped[0],self.levels.clipped[1]));
+                ui.monospace(format!("Since reset: {} · Clipped samples L {} / R {}",elapsed(self.levels.seconds),self.levels.clipped[0],self.levels.clipped[1]));
                 ui.add_enabled_ui(!self.capturing() && !self.locked, |ui| {
                     if ui.button("Reset peak check after adjusting").clicked() {
                         self.levels = Update::default(); self.command(serde_json::json!({"kind":"reset"}));
@@ -432,6 +472,7 @@ impl Setup {
                 ui.add_space(12.0);
                 if !self.locked {
                     let allowed = self.can_lock();
+                    ui.label(self.lock_reason());
                     if ui.add_enabled(allowed,egui::Button::new(RichText::new("Lock in these levels").color(TARGET))).on_hover_text("Your choice after a 10-second check with stereo signal and no clipping. The target range is a recommendation.").clicked() {
                         self.locked = true; self.stop_preview();
                         self.locked_check=Some(serde_json::json!({"driver":self.driver,"channels":self.channels,"rate":48000,"bits":24,"peak_dbfs":self.levels.peaks.map(db),"clipped":self.levels.clipped,"checked_seconds":self.levels.seconds,"target_peak_dbfs":[-18,-6]}));
@@ -555,11 +596,23 @@ mod tests {
     }
     #[test]
     fn level_guidance_catches_silence_clipping_imbalance_and_headroom() {
+        assert_eq!(elapsed(55707.0), "15:28:27");
+        let mut setup = Setup {
+            connected: true,
+            ..Default::default()
+        };
+        assert!(setup.lock_reason().contains("both inputs"));
+        setup.levels.peaks = [amplitude(-12.0); 2];
+        assert!(setup.lock_reason().starts_with("Keep playing"));
+        setup.levels.seconds = 10.0;
+        assert!(setup.lock_reason().starts_with("Baseline check complete"));
+        setup.levels.clipped[0] = 1;
+        assert!(setup.lock_reason().contains("Reset the check"));
         assert!(guidance([0, 0], [0, 0], 20.0).0.starts_with("Waiting"));
         assert!(
             guidance([amplitude(-12.0); 2], [0, 1], 20.0)
                 .0
-                .starts_with("Too hot")
+                .starts_with("Clipping occurred")
         );
         assert!(
             guidance([amplitude(-12.0), amplitude(-25.0)], [0, 0], 20.0)
