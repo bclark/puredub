@@ -539,7 +539,7 @@ impl Setup {
             if self.connecting { ui.spinner(); }
             if !self.note.is_empty() { ui.add_space(8.0);ui.label(&self.note); }
             if let Some(error)=&self.error {
-                ui.colored_label(HOT,if self.connected {"Audio operation failed. Stop playback and retry; reconnect the input if needed."}else{"Could not connect to the input. Check the interface and ASIO driver, then retry."});
+                ui.colored_label(HOT,if error.starts_with("WAV saved,") {"Recording saved. The level-check file could not be saved; see details below."}else if self.connected {"Audio operation failed. Stop playback and retry; reconnect the input if needed."}else{"Could not connect to the input. Check the interface and ASIO driver, then retry."});
                 egui::CollapsingHeader::new("Error details").show(ui,|ui|{ui.label(error);});
             }
         });
