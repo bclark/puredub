@@ -447,13 +447,13 @@ impl PureDub {
         }
     }
     fn release_panel(&mut self, ui: &mut egui::Ui) {
-        ui.label("Match the edition on your sleeve, or enter the details manually.");
-        ui.add_space(12.0);
+        ui.label("Find your edition, or enter its details.");
+        ui.add_space(6.0);
         let label = ui.label("Artist");
-        ui.text_edit_singleline(&mut self.project.artist)
+        ui.add(egui::TextEdit::singleline(&mut self.project.artist).desired_width(f32::INFINITY))
             .labelled_by(label.id);
         let label = ui.label("Album");
-        ui.text_edit_singleline(&mut self.project.album)
+        ui.add(egui::TextEdit::singleline(&mut self.project.album).desired_width(f32::INFINITY))
             .labelled_by(label.id);
         let can_search = !self.busy
             && Instant::now() >= self.request_after
@@ -502,52 +502,27 @@ impl PureDub {
             });
         }
         ui.small("Only your search terms are sent to MusicBrainz. Audio stays on this PC.");
-        ui.separator();
+        ui.horizontal(|ui| {
+            let label = ui.label("Year");
+            ui.add(egui::TextEdit::singleline(&mut self.project.year).desired_width(100.0))
+                .labelled_by(label.id);
+        });
+        if !self.releases.is_empty() || self.lookup_complete {
+            ui.separator();
+        }
         if self.lookup_complete {
             if self.releases.is_empty() {
                 ui.label(if self.lookup_format != metadata::Format::Cd {
-                    "No matching editions found. Try CD track list above, or enter tracks manually below."
+                    "No matching editions found. Try CD track list above, or enter tracks in the track list."
                 } else {
-                    "No CD editions found. Check the names or add tracks in Advanced."
+                    "No CD editions found. Check the names or add tracks in the track list."
                 });
             } else {
                 ui.label(RichText::new(format!("{} editions", self.lookup_format.name())).strong());
             }
         }
         if self.lookup_format == metadata::Format::Cd {
-            ui.colored_label(AMBER,"CD reference only: tracks and lengths may differ from your recording. Check the order and assign Side A/B in Manual track list below.");
-        }
-        let mut load = None;
-        egui::ScrollArea::vertical()
-            .id_salt("releases")
-            .max_height(250.0)
-            .show(ui, |ui| {
-                for release in &self.releases {
-                    ui.add_space(6.0);
-                    if ui
-                        .add_enabled(
-                            !self.busy && Instant::now() >= self.request_after,
-                            egui::Button::new(&release.title).wrap(),
-                        )
-                        .clicked()
-                    {
-                        load = Some(release.id.clone());
-                    }
-                    ui.small(&release.detail);
-                }
-            });
-        if let Some(id) = load {
-            self.busy = true;
-            self.error = false;
-            self.media.clear();
-            self.status = format!("Fetching {} track list…", self.lookup_format.name());
-            self.request_after = Instant::now() + Duration::from_millis(1100);
-            let tx = self.tx.clone();
-            let format = self.lookup_format;
-            std::thread::spawn(move || {
-                let result = metadata::load(&id, format);
-                let _ = tx.send(Event::Release(id, result));
-            });
+            ui.colored_label(AMBER,"CD reference only: tracks and lengths may differ. Confirm the order and assign Side A/B in the track list.");
         }
         let mut chosen = None;
         for (i, m) in self.media.iter().enumerate() {
@@ -569,7 +544,7 @@ impl PureDub {
             }
             self.select_track(review::first_track(&self.project));
             let message = if self.lookup_format == metadata::Format::Cd {
-                "CD reference loaded. Confirm track order and assign ? tracks to A/B in Manual track list before continuing. Durations may differ from your recording."
+                "CD reference loaded. Confirm track order and assign ? tracks to A/B in Track list & sides before continuing. Durations may differ from your recording."
             } else if self.media[i].inferred_sides {
                 "Some side labels are missing. Assign ? tracks to A/B from the sleeve before suggesting cuts."
             } else {
@@ -577,13 +552,44 @@ impl PureDub {
             };
             self.message(Ok(message.into()));
         }
-        ui.add_space(12.0);
-        ui.separator();
-        ui.horizontal(|ui| {
-            let label = ui.label("Year");
-            ui.add(egui::TextEdit::singleline(&mut self.project.year).desired_width(100.0))
-                .labelled_by(label.id);
-        });
+        let mut load = None;
+        let mut results = |ui: &mut egui::Ui| {
+            for release in &self.releases {
+                ui.add_space(6.0);
+                if ui
+                    .add_enabled(
+                        !self.busy && Instant::now() >= self.request_after,
+                        egui::Button::new(&release.title)
+                            .min_size(egui::vec2(ui.available_width(), 28.0))
+                            .wrap(),
+                    )
+                    .clicked()
+                {
+                    load = Some(release.id.clone());
+                }
+                ui.small(&release.detail);
+            }
+        };
+        if self.media.is_empty() {
+            results(ui);
+        } else {
+            egui::CollapsingHeader::new("Change edition")
+                .id_salt(("change_edition", &self.project.release_id))
+                .show(ui, results);
+        }
+        if let Some(id) = load {
+            self.busy = true;
+            self.error = false;
+            self.media.clear();
+            self.status = format!("Fetching {} track list…", self.lookup_format.name());
+            self.request_after = Instant::now() + Duration::from_millis(1100);
+            let tx = self.tx.clone();
+            let format = self.lookup_format;
+            std::thread::spawn(move || {
+                let result = metadata::load(&id, format);
+                let _ = tx.send(Event::Release(id, result));
+            });
+        }
         if !self.project.release_id.is_empty() {
             ui.hyperlink_to(
                 "View release on MusicBrainz",
@@ -1034,47 +1040,175 @@ impl PureDub {
         });
     }
     fn track_details(&mut self, ui: &mut egui::Ui) {
-        ui.checkbox(&mut self.all_tracks, "All album tracks");
+        let identifying = self.step == Step::Identify;
+        if identifying {
+            ui.label(format!("{} tracks · all sides", self.project.tracks.len()));
+        } else {
+            ui.checkbox(&mut self.all_tracks, "All album tracks");
+        }
         ui.separator();
-        ui.label("Start is the position in this WAV. Reference duration can be Unknown.");
+        ui.small(if identifying {"Assign sides from the sleeve. Reference durations can be Unknown; cuts come later in Review."}else{"Start is the position in this WAV. Reference duration can be Unknown."});
         let mut remove = None;
         let mut choose = None;
-        let compact = ui.available_width() < 760.0;
-        let title_width = (ui.available_width() - 430.0).clamp(120.0, 500.0);
-        egui::ScrollArea::vertical().id_salt(("tracks",&self.project.side,self.all_tracks))
-            .max_height(180.0).show(ui,|ui| {
-                egui::Grid::new(("track_table",compact)).striped(true).num_columns(if compact {2}else{6}).spacing([8.0,6.0]).show(ui,|ui| {
-                    if !compact {for title in ["Track","Side","Title","Reference (s)","Start",""] {ui.label(title);}ui.end_row();}
-                    for (i,t) in self.project.tracks.iter_mut().enumerate() {
-                        if !self.all_tracks && t.side!=self.project.side {continue;}
-                            if compact {ui.label("Track");}
-                            let selected=ui.selectable_label(self.selected==i,format!("{:02}",i+1));
-                            if selected.clicked(){choose=Some(i);}
-                            if self.reveal_selected && self.selected==i {selected.scroll_to_me(Some(egui::Align::Center));}
-                            if compact {ui.end_row();ui.label("Side");}
-                            let response=egui::ComboBox::from_id_salt(("side",i)).selected_text(&t.side).width(40.0).show_ui(ui,|ui| {
-                                for side in ["A","B","?"]{ui.selectable_value(&mut t.side,side.into(),side);}
-                            }).response;
-                            response.widget_info(||egui::WidgetInfo::labeled(egui::WidgetType::ComboBox,ui.is_enabled(),format!("Track {:02} side",i+1)));
-                            if compact {ui.end_row();ui.label("Title");}
-                            let response=ui.add_sized([title_width,28.0],egui::TextEdit::singleline(&mut t.title).id_salt(("title",i)));
-                            name_edit(&response,&t.title,format!("Track {:02} title",i+1));
-                            if compact {ui.end_row();ui.label("Reference (s)");}
-                            let mut seconds=t.length_ms.unwrap_or(0) as f64/1000.0;
-                            let response=ui.add(egui::DragValue::new(&mut seconds).range(0.0..=7200.0).speed(0.1).max_decimals(3)
-                                .custom_formatter(|v,_|if v==0.0 {"Unknown".into()}else{format!("{v:.3}")}));
-                            response.widget_info(||egui::WidgetInfo::labeled(egui::WidgetType::DragValue,ui.is_enabled(),format!("Track {:02} reference duration in seconds; zero means unknown",i+1)));
-                            if response.changed(){t.length_ms=if seconds>0.0{Some((seconds*1000.0).round() as u64)}else{None};}
-                            if compact {ui.end_row();ui.label("Start");}
-                            let response=ui.add_sized([105.0,28.0],egui::TextEdit::singleline(&mut t.start).id_salt(("start",i)));
-                            name_edit(&response,&t.start,format!("Track {:02} start in recording, minutes seconds milliseconds",i+1));
-                            if response.changed() && i==self.selected && let Ok(start)=parse_time(&t.start){self.detail_center=start;}
-                            if compact {ui.end_row();ui.label("");}
-                            if ui.small_button("Remove").on_hover_text("Remove this track. Undo restores the row and its timing.").clicked(){remove=Some(i);}
+        let compact = ui.available_width() < if identifying { 540.0 } else { 760.0 };
+        let title_width =
+            (ui.available_width() - if identifying { 280.0 } else { 430.0 }).clamp(120.0, 500.0);
+        let scroll_id = ("tracks", self.project.side.clone(), self.all_tracks);
+        let reveal = if identifying {
+            std::mem::take(&mut self.reveal_selected)
+        } else {
+            self.reveal_selected
+        };
+        let mut rows = |ui: &mut egui::Ui| {
+            egui::Grid::new(("track_table", compact, identifying))
+                .striped(true)
+                .num_columns(if compact {
+                    2
+                } else if identifying {
+                    5
+                } else {
+                    6
+                })
+                .spacing([8.0, if identifying { 4.0 } else { 6.0 }])
+                .show(ui, |ui| {
+                    if !compact {
+                        for title in ["Track", "Side", "Title", "Reference (s)"] {
+                            ui.label(title);
+                        }
+                        if !identifying {
+                            ui.label("Start");
+                        }
+                        ui.label("");
+                        ui.end_row();
+                    }
+                    for (i, t) in self.project.tracks.iter_mut().enumerate() {
+                        if !identifying && !self.all_tracks && t.side != self.project.side {
+                            continue;
+                        }
+                        if compact {
+                            ui.label("Track");
+                        }
+                        let selected =
+                            ui.selectable_label(self.selected == i, format!("{:02}", i + 1));
+                        if selected.clicked() {
+                            choose = Some(i);
+                        }
+                        if reveal && self.selected == i {
+                            selected.scroll_to_me(Some(egui::Align::Center));
+                        }
+                        if compact {
                             ui.end_row();
+                            ui.label("Side");
+                        }
+                        let response = egui::ComboBox::from_id_salt(("side", i))
+                            .selected_text(&t.side)
+                            .width(40.0)
+                            .show_ui(ui, |ui| {
+                                for side in ["A", "B", "?"] {
+                                    ui.selectable_value(&mut t.side, side.into(), side);
+                                }
+                            })
+                            .response;
+                        response.widget_info(|| {
+                            egui::WidgetInfo::labeled(
+                                egui::WidgetType::ComboBox,
+                                ui.is_enabled(),
+                                format!("Track {:02} side", i + 1),
+                            )
+                        });
+                        if compact {
+                            ui.end_row();
+                            ui.label("Title");
+                        }
+                        let response = ui.add_sized(
+                            [title_width, if identifying { 24.0 } else { 28.0 }],
+                            egui::TextEdit::singleline(&mut t.title).id_salt(("title", i)),
+                        );
+                        name_edit(&response, &t.title, format!("Track {:02} title", i + 1));
+                        if compact {
+                            ui.end_row();
+                            ui.label("Reference (s)");
+                        }
+                        let mut seconds = t.length_ms.unwrap_or(0) as f64 / 1000.0;
+                        let response = ui.add(
+                            egui::DragValue::new(&mut seconds)
+                                .range(0.0..=7200.0)
+                                .speed(0.1)
+                                .max_decimals(3)
+                                .custom_formatter(|v, _| {
+                                    if v == 0.0 {
+                                        "Unknown".into()
+                                    } else {
+                                        format!("{v:.3}")
+                                    }
+                                }),
+                        );
+                        response.widget_info(|| {
+                            egui::WidgetInfo::labeled(
+                                egui::WidgetType::DragValue,
+                                ui.is_enabled(),
+                                format!(
+                                    "Track {:02} reference duration in seconds; zero means unknown",
+                                    i + 1
+                                ),
+                            )
+                        });
+                        if response.changed() {
+                            t.length_ms = if seconds > 0.0 {
+                                Some((seconds * 1000.0).round() as u64)
+                            } else {
+                                None
+                            };
+                        }
+                        if !identifying {
+                            if compact {
+                                ui.end_row();
+                                ui.label("Start");
+                            }
+                            let response = ui.add_sized(
+                                [105.0, 28.0],
+                                egui::TextEdit::singleline(&mut t.start).id_salt(("start", i)),
+                            );
+                            name_edit(
+                                &response,
+                                &t.start,
+                                format!(
+                                    "Track {:02} start in recording, minutes seconds milliseconds",
+                                    i + 1
+                                ),
+                            );
+                            if response.changed()
+                                && i == self.selected
+                                && let Ok(start) = parse_time(&t.start)
+                            {
+                                self.detail_center = start;
+                            }
+                        }
+                        if compact {
+                            ui.end_row();
+                            ui.label("");
+                        }
+                        if ui
+                            .small_button("Remove")
+                            .on_hover_text(
+                                "Remove this track. Undo restores the row and its timing.",
+                            )
+                            .clicked()
+                        {
+                            remove = Some(i);
+                        }
+                        ui.end_row();
                     }
                 });
-            });
+        };
+        if identifying {
+            rows(ui);
+        } else {
+            egui::ScrollArea::vertical()
+                .id_salt(scroll_id)
+                .max_height(180.0)
+                .show(ui, rows);
+        }
         if let Some(i) = remove {
             self.project.tracks.remove(i);
             if self.selected > i {
@@ -1089,6 +1223,12 @@ impl PureDub {
             self.select_track(i);
         }
         ui.horizontal_wrapped(|ui| {
+            if identifying {
+                ui.label("New track side");
+                for side in ["A", "B"] {
+                    ui.selectable_value(&mut self.project.side, side.into(), side);
+                }
+            }
             if ui.button("Add track").clicked() {
                 self.project.tracks.push(Track {
                     title: "Untitled".into(),
@@ -1134,36 +1274,90 @@ impl PureDub {
             for medium in ["Cassette", "Vinyl"] {
                 ui.selectable_value(&mut self.source_medium, medium.into(), medium);
             }
-        });
-        ui.horizontal_wrapped(|ui| {
+            ui.add_space(12.0);
             ui.radio_value(&mut self.existing_audio, false, "Make a new recording");
-            ui.radio_value(&mut self.existing_audio, true, "Use an existing WAV");
+            ui.radio_value(&mut self.existing_audio, true, "Use an existing WAV")
+                .on_hover_text("Skips levels and recording; your original WAV stays unchanged.");
         });
         if self.existing_audio {
-            if ui.button("Import WAV…").clicked()
-                && let Some(path) = rfd::FileDialog::new()
-                    .add_filter("PCM WAV", &["wav"])
-                    .pick_file()
-                && self.confirm_leave()
-            {
-                self.import(path, None);
-            }
-            if !self.project.source.is_empty() {
-                ui.label(format!("Recording: {}", self.project.source));
-            }
-            ui.small("Levels and recording are skipped for an existing WAV.");
-        }
-        ui.add_space(12.0);
-        self.release_panel(ui);
-        egui::CollapsingHeader::new("Manual track list and side assignments").show(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
-                ui.label("Side for new tracks");
-                for side in ["A", "B"] {
-                    ui.selectable_value(&mut self.project.side, side.into(), side);
+                if ui.button("Import WAV…").clicked()
+                    && let Some(path) = rfd::FileDialog::new()
+                        .add_filter("PCM WAV", &["wav"])
+                        .pick_file()
+                    && self.confirm_leave()
+                {
+                    self.import(path, None);
+                }
+                if !self.project.source.is_empty() {
+                    let name = std::path::Path::new(&self.project.source)
+                        .file_name()
+                        .unwrap_or_default()
+                        .to_string_lossy();
+                    ui.label(format!("Recording: {name}"))
+                        .on_hover_text(&self.project.source);
                 }
             });
-            self.track_details(ui);
-        });
+        }
+        ui.add_space(12.0);
+        let height = ui.available_height().max(180.0);
+        if ui.available_width() >= 900.0 {
+            let left = (ui.available_width() * 0.34).clamp(300.0, 420.0);
+            let right = ui.available_width() - left - ui.spacing().item_spacing.x;
+            ui.horizontal_top(|ui| {
+                ui.allocate_ui_with_layout(
+                    egui::vec2(left, height),
+                    egui::Layout::top_down(egui::Align::Min),
+                    |ui| {
+                        egui::Frame::group(ui.style())
+                            .fill(ui.visuals().window_fill)
+                            .show(ui, |ui| {
+                                ui.set_width((left - 20.0).max(200.0));
+                                ui.heading("Album lookup");
+                                egui::ScrollArea::vertical()
+                                    .id_salt("identify_lookup")
+                                    .auto_shrink([false, false])
+                                    .max_height((height - 48.0).max(120.0))
+                                    .show(ui, |ui| self.release_panel(ui));
+                            });
+                    },
+                );
+                ui.allocate_ui_with_layout(
+                    egui::vec2(right, height),
+                    egui::Layout::top_down(egui::Align::Min),
+                    |ui| {
+                        egui::Frame::group(ui.style())
+                            .fill(ui.visuals().window_fill)
+                            .show(ui, |ui| {
+                                ui.set_width((right - 20.0).max(200.0));
+                                ui.heading("Track list & sides");
+                                egui::ScrollArea::vertical()
+                                    .id_salt("identify_tracks")
+                                    .auto_shrink([false, false])
+                                    .max_height((height - 48.0).max(120.0))
+                                    .show(ui, |ui| self.identify_tracks(ui));
+                            });
+                    },
+                );
+            });
+        } else {
+            egui::ScrollArea::vertical()
+                .id_salt("identify_stacked")
+                .show(ui, |ui| {
+                    ui.heading("Album lookup");
+                    self.release_panel(ui);
+                    ui.add_space(16.0);
+                    ui.separator();
+                    ui.heading("Track list & sides");
+                    self.identify_tracks(ui);
+                });
+        }
+    }
+    fn identify_tracks(&mut self, ui: &mut egui::Ui) {
+        if self.project.tracks.is_empty() {
+            ui.label("Choose an edition in Album lookup, or add tracks from the sleeve.");
+        }
+        self.track_details(ui);
     }
     fn output_screen(&mut self, ui: &mut egui::Ui) {
         ui.heading("Choose your output");
@@ -1476,11 +1670,12 @@ impl eframe::App for PureDub {
             ui.add_enabled_ui(!self.busy, |ui| {
                 if matches!(self.step, Step::Levels | Step::Record) {
                     self.capture.ui(ui, self.step == Step::Record);
+                } else if self.step == Step::Identify {
+                    self.identify_screen(ui);
                 } else {
                     egui::ScrollArea::vertical()
                         .id_salt(("workflow_scroll", self.step as u8))
                         .show(ui, |ui| match self.step {
-                            Step::Identify => self.identify_screen(ui),
                             Step::Output => self.output_screen(ui),
                             Step::Review => self.workbench(ui),
                             _ => {}

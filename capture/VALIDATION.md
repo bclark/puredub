@@ -199,3 +199,26 @@ choice preservation, vinyl/CD media filtering, and streamed mono 16-bit/stereo
 24-bit MP3 export with tag inspection, decode validation and overwrite refusal.
 Formatting and Clippy with warnings denied pass. Windows preview compilation
 succeeds. Dependency notices and encoder license texts are included in the repo.
+
+## Identify layout and scrolling — December 1, 2026
+
+Identify now uses two width-aware panes: album lookup and all album tracks with
+side assignments. Each pane owns one scroll area; nested release/table scrollers
+and the enclosing page scroller are removed from this desktop layout. Below
+900 logical pixels, both sections share one stacked scroll area. Source/import
+controls use compact rows, metadata fields fill their pane, and timing fields
+remain in Review. Selected-track reveal is consumed once in Identify so it
+cannot repeatedly pull manual scrolling back to the selected row. Loaded medium
+actions precede the alternative editions, which collapse under Change edition.
+
+Native checks used the real 16-track metadata with an explicitly synthetic WAV
+fixture. Verified populated side-by-side panes, larger visible track coverage,
+independent track scrolling while the form stayed in place, and column layouts
+through 130% zoom. At 140%, the sections stacked under one scroller while Continue
+remained visible. Existing source/project files were untouched. No new provider
+requests, captures or exports were made for this layout check. New edition-choice
+placement was checked in source; live provider import was not repeated.
+
+Nine existing tests, formatting, Clippy with warnings denied, and Windows
+compilation pass. The final preview was also opened with the saved Side B
+project so Bryan can try the populated Identify layout.

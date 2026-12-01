@@ -34,7 +34,7 @@ Developers can run `pwsh -File scripts/check-capture.ps1` for the optional real-
 
 ## Five-screen workflow
 
-1. **Identify** — Choose cassette/vinyl and a new recording or existing WAV. Enter album details, search for the edition, or use a CD reference. Confirm the track list and assign A/B from the sleeve in Manual track list. Unknown labels remain `?`.
+1. **Identify** — Choose cassette/vinyl and a new recording or existing WAV. Enter album details, search for the edition, or use a CD reference. Confirm the track list and assign A/B from the sleeve in Track list & sides. Unknown labels remain `?`.
 2. **Set levels** — Connect the input, check loud passages, listen to repeatable samples, and accept the levels. Continue requires a valid level lock.
 3. **Choose output** — Pick FLAC or MP3, MP3 quality (192/256/320 kbps), and a destination. MP3 accepts 32/44.1/48 kHz source WAVs; 24-bit input is converted to 16-bit before lossy encoding. No automatic gain, noise reduction or normalization is applied.
 4. **Record** — Follow the rewind/cue checklist, start a new WAV, then press Play only when the recording message appears. Navigation is locked during a sample or take. Stop finalizes the WAV and opens Review & save.
@@ -48,7 +48,7 @@ If **Search cassettes** cannot find your edition, choose **Try CD track list**.
 CD results are labeled as references: titles, order, bonus tracks and lengths
 may differ from your cassette. Select a CD edition and use its medium to import
 titles and available reference durations. Missing lengths stay Unknown; starts
-stay unset, and all CD tracks have side `?`. In **Identify > Manual track list**
+stay unset, and all CD tracks have side `?`. In **Identify > Track list & sides**
 (or **Review & save > Advanced > Edit track details**),
 All album tracks is enabled for this import: assign A/B from the cassette sleeve
 and check the order before suggesting cuts. Existing cassette years are retained
@@ -61,7 +61,7 @@ The five-step bar is the main navigation. **Project** holds Import side WAV,
 Open project and Save project copy. Undo/Redo and unsaved state remain visible;
 the same unsaved-change prompts and active-recording guards apply.
 
-Identify keeps the manual track editor collapsed. Set levels shows controls
+Identify shows Album lookup beside Track list & sides, each with one full-height scroll area. Narrow windows use one stacked scroll area. Cut timing stays in Review. Set levels shows controls
 when they become usable: sample listening after a sample exists, its stop action
 during playback. Record owns the take controls after levels are accepted. **Input details**
 retains driver/channel/format information, live and held peak measurements,
