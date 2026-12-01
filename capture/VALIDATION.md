@@ -133,3 +133,15 @@ capture, network failure injection, or real export was performed in this pass.
 Six existing tests, formatting, Clippy with warnings denied, and Windows preview
 compilation passed. Recording samples, project schema, and export processing
 were not changed.
+
+## Light theme — December 1, 2026
+
+Changed the desktop palette to a warm light workspace, near-white controls,
+dark text, teal selection/focus borders, dark amber audition labels, and dark
+red errors. Waveform and meter canvases retain their bright-on-navy palette.
+Native inspection confirmed the real trimmed Pharcyde Side B project loaded
+with all eight tracks and visible waveform, selection, timing and export
+controls. No project edits, playback, capture, or exports were initiated.
+Body and semantic text colors exceed 4.5:1 against the workspace (calculated
+contrast); this is not a full accessibility audit. Six tests and Clippy with
+warnings denied pass; Windows preview compilation succeeds.

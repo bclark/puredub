@@ -13,8 +13,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-const CYAN: Color32 = Color32::from_rgb(97, 217, 221);
-const AMBER: Color32 = Color32::from_rgb(243, 182, 108);
+const CYAN: Color32 = Color32::from_rgb(0, 102, 108);
+const AMBER: Color32 = Color32::from_rgb(139, 78, 0);
+const WAVE_CYAN: Color32 = Color32::from_rgb(97, 217, 221);
+const WAVE_AMBER: Color32 = Color32::from_rgb(243, 182, 108);
 enum Event {
     Audio(Box<Result<(Project, Audio, bool), String>>),
     Search(Result<Vec<metadata::Release>, String>),
@@ -61,13 +63,26 @@ struct PureDub {
 impl PureDub {
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
         let mut style = (*cc.egui_ctx.style()).clone();
-        style.visuals = egui::Visuals::dark();
-        style.visuals.panel_fill = Color32::from_rgb(16, 24, 32);
-        style.visuals.window_fill = Color32::from_rgb(22, 32, 42);
-        style.visuals.override_text_color = Some(Color32::from_rgb(230, 238, 242));
-        style.visuals.selection.bg_fill = Color32::from_rgb(32, 84, 91);
-        style.visuals.widgets.inactive.bg_fill = Color32::from_rgb(35, 48, 61);
-        style.visuals.widgets.hovered.bg_fill = Color32::from_rgb(46, 66, 80);
+        style.visuals = egui::Visuals::light();
+        style.visuals.panel_fill = Color32::from_rgb(242, 241, 237);
+        style.visuals.window_fill = Color32::from_rgb(255, 255, 253);
+        style.visuals.extreme_bg_color = Color32::WHITE;
+        style.visuals.faint_bg_color = Color32::from_rgb(231, 233, 230);
+        style.visuals.override_text_color = Some(Color32::from_rgb(30, 42, 46));
+        style.visuals.selection.bg_fill = Color32::from_rgb(201, 231, 229);
+        style.visuals.selection.stroke = egui::Stroke::new(1.5_f32, CYAN);
+        style.visuals.widgets.inactive.bg_fill = Color32::from_rgb(255, 255, 253);
+        style.visuals.widgets.inactive.weak_bg_fill = Color32::from_rgb(255, 255, 253);
+        style.visuals.widgets.inactive.bg_stroke =
+            egui::Stroke::new(1.0_f32, Color32::from_rgb(153, 164, 163));
+        style.visuals.widgets.hovered.bg_fill = Color32::from_rgb(224, 239, 237);
+        style.visuals.widgets.hovered.weak_bg_fill = Color32::from_rgb(224, 239, 237);
+        style.visuals.widgets.hovered.bg_stroke = egui::Stroke::new(1.5_f32, CYAN);
+        style.visuals.widgets.active.bg_fill = Color32::from_rgb(201, 231, 229);
+        style.visuals.widgets.active.weak_bg_fill = Color32::from_rgb(201, 231, 229);
+        style.visuals.widgets.active.bg_stroke = egui::Stroke::new(1.5_f32, CYAN);
+        style.visuals.widgets.noninteractive.bg_stroke =
+            egui::Stroke::new(1.0_f32, Color32::from_rgb(182, 190, 186));
         style.spacing.item_spacing = Vec2::new(10.0, 9.0);
         style.spacing.button_padding = Vec2::new(13.0, 8.0);
         style
@@ -593,7 +608,7 @@ impl PureDub {
                 egui::Align2::CENTER_CENTER,
                 "Import a WAV or set recording levels to begin",
                 egui::FontId::proportional(16.0),
-                CYAN,
+                WAVE_CYAN,
             );
             return;
         };
@@ -616,7 +631,7 @@ impl PureDub {
             let h = peak * (bottom - rect.top()) * 0.44;
             p.line_segment(
                 [egui::pos2(px, mid - h), egui::pos2(px, mid + h)],
-                egui::Stroke::new(1.0_f32, CYAN),
+                egui::Stroke::new(1.0_f32, WAVE_CYAN),
             );
         }
         if detail && self.detail_peaks.is_none() {
@@ -625,7 +640,7 @@ impl PureDub {
                 egui::Align2::CENTER_CENTER,
                 "Reading cut detail…",
                 egui::FontId::proportional(14.0),
-                CYAN,
+                WAVE_CYAN,
             );
         }
         for (i, track) in self
@@ -642,7 +657,7 @@ impl PureDub {
                 let color = if i == self.selected {
                     Color32::WHITE
                 } else {
-                    AMBER
+                    WAVE_AMBER
                 };
                 p.line_segment(
                     [egui::pos2(x(s), rect.top()), egui::pos2(x(s), bottom)],
@@ -663,7 +678,7 @@ impl PureDub {
                     egui::pos2(x(self.cursor), rect.top()),
                     egui::pos2(x(self.cursor), bottom),
                 ],
-                egui::Stroke::new(1.0_f32, AMBER),
+                egui::Stroke::new(1.0_f32, WAVE_AMBER),
             );
         }
         for i in 0..=4 {
@@ -1150,7 +1165,7 @@ impl eframe::App for PureDub {
                 ui.label(
                     RichText::new(status.lines().next().unwrap_or(status)).color(
                         if self.error && !self.show_capture {
-                            Color32::from_rgb(255, 150, 140)
+                            Color32::from_rgb(165, 43, 35)
                         } else {
                             CYAN
                         },
