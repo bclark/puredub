@@ -14,9 +14,9 @@ use std::{
     sync::mpsc,
 };
 
-const TARGET: Color32 = Color32::from_rgb(97, 217, 221);
-const CAUTION: Color32 = Color32::from_rgb(243, 182, 108);
-const HOT: Color32 = Color32::from_rgb(255, 150, 140);
+const TARGET: Color32 = Color32::from_rgb(0, 102, 108);
+const CAUTION: Color32 = Color32::from_rgb(139, 78, 0);
+const HOT: Color32 = Color32::from_rgb(165, 43, 35);
 
 #[derive(Default, Deserialize)]
 #[serde(default)]
@@ -562,11 +562,11 @@ fn meter(ui: &mut egui::Ui, value: f32, peak: f32) {
         Color32::from_rgb(32, 84, 91),
     );
     let color = if value > -1.0 {
-        HOT
+        Color32::from_rgb(255, 150, 140)
     } else if value > -6.0 {
-        CAUTION
+        Color32::from_rgb(243, 182, 108)
     } else {
-        TARGET
+        Color32::from_rgb(97, 217, 221)
     };
     let bar = egui::Rect::from_min_max(
         rect.left_top() + egui::vec2(0.0, 7.0),
