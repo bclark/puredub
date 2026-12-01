@@ -64,3 +64,72 @@ The editor has a whole-workbench vertical scrolling fallback for smaller windows
 visual inspection was performed at approximately 1242×880. The original navy,
 cyan and amber design is retained. No recording helper or Android changes were
 needed for this follow-up.
+
+## Simplified Review layout
+
+The next Review-only pass replaces the permanent release sidebar and always-open
+editing table with a current-side track list beside the selected-cut waveform.
+Album details/MusicBrainz lookup and Advanced start collapsed. Advanced retains
+the overview, fine timing, editable track table, cross-side view and cut suggestions.
+The first-track start and last-track end remain contextual primary controls.
+
+Checked in a separate Windows preview with the saved Side B project:
+
+- Tracks 09–16 appear in the primary list; selecting Otha Fish shows the Side
+  ends field at 30:28.000, while the first track shows First track begins.
+- The default 1242×880 view shows the list, selected-cut detail, audition,
+  Repeat/Stop, earlier/later controls, navigation, Advanced and the existing
+  export action. The original unsaved app session was preserved.
+- Advanced opens to Recording overview, Fine adjustment, Edit track details and
+  Suggest track starts. The native tree confirms span/centering, ±10/100 ms,
+  Cursor/Seek and 10-second playback controls remain available in Fine adjustment.
+- Move start later changes 0:00.000 to 0:00.100; Undo restores 0:00.000. No
+  project or source recording was written during the UI check.
+- Six existing tests and Clippy pass; the separate Windows preview compiles.
+  Recording and export processing are unchanged. Smaller-window and full NVDA
+  testing remain outside this pass.
+
+## Application hierarchy and disclosure follow-up
+
+The subsequent presentation-only pass consolidates file operations under Project,
+keeps Review/Record and Undo/Redo visible, groups fine timing into labeled sections,
+and shows side/track-count/source-format values in an export summary. Record
+retains live meters, actionable warnings, reset, sample and lock guidance up front;
+Input details holds connection/configuration and live/held/clipped measurements.
+Sample listening and stopping appear when usable. During a take, its Stop action
+and warnings lead while unavailable setup/sample controls are hidden.
+
+Validation used a clearly labeled one-second synthetic stereo 24-bit/48 kHz WAV
+and two-segment project in a separate native preview. The source recordings and
+original unsaved session were preserved. The native tree/screens verified the
+default Review hierarchy, export summary, all three Project menu actions, Record
+entry and the expanded Input details configuration grid. No real capture or
+export was started in this pass; connected/locked/recording paths were checked
+against their retained source handlers and existing tests, not exercised anew.
+
+A before/after source audit found no removed literal button/checkbox actions and
+identical counts for existing import/save/confirmation/suggestion/nudge/audition/
+playback/stop/command callbacks. The project/session processing prefix and capture
+state/protocol/lock logic before their UI methods are byte-for-byte unchanged.
+No state fields, history behavior, keyboard bindings or project formats changed.
+Six tests, formatting, Clippy with warnings denied and Windows compilation pass.
+Full screen-reader and small-window visual validation remain unexercised.
+
+## Clarity and keyboard polish — December 1, 2026
+
+Shortened Review guidance and album headers, clarified loading and search-empty
+messages, and added recovery summaries with technical error details. Empty ASIO
+discovery now releases its helper session so Find audio inputs can be retried.
+
+Native preview checks used the labeled synthetic fixture and a fresh empty
+session. Verified the default layout, empty Review and Record entry, Alt+A/M/D
+focus targets, Space activation of Advanced, and Tab reaching its first enabled
+child. At 130% UI zoom the track list stacked above the selected waveform with
+its audition and timing controls reachable through vertical scrolling. Compact
+track field reflow and failure messages were checked in source; minimum native
+window sizing and full screen-reader behavior were not validated. No hardware
+capture, network failure injection, or real export was performed in this pass.
+
+Six existing tests, formatting, Clippy with warnings denied, and Windows preview
+compilation passed. Recording samples, project schema, and export processing
+were not changed.

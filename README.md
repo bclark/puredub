@@ -22,7 +22,7 @@ Album artwork retrieval, fingerprinting, float-WAV/FLAC import, zoomable wavefor
 
 ## Recording level setup (Windows)
 
-Open **Set recording levels**, find your audio inputs, select the interface's ASIO driver and start the check. Inputs 1 and 2 become left and right. Play a loud section, adjust the tape player's volume and interface gains, then reset the peak check after each adjustment. A suggested peak range of **−18 to −6 dBFS** leaves room for louder passages; it is guidance, not automatic gain control. A difference over 6 dB prompts a connection/gain check, since some recordings also have natural stereo differences.
+Open **Record**, find your audio inputs, select the interface's ASIO driver and start the check. Inputs 1 and 2 become left and right. Play a loud section, adjust the tape player's volume and interface gains, then reset the peak check after each adjustment. A suggested peak range of **−18 to −6 dBFS** leaves room for louder passages; it is guidance, not automatic gain control. A difference over 6 dB prompts a connection/gain check, since some recordings also have natural stereo differences.
 
 Capture a fresh **10-second sample** whenever needed and listen through headphones to avoid feedback. Monitoring does not route the input to speakers. Locking requires at least ten seconds of stereo signal without clipping or peaks above −1 dBFS; the recommended target can be overridden by your decision. **Lock in these levels** records your check, not the physical knob positions. No hardware setting is changed. If clipping appears after locking, setup unlocks for another check. The app continues to flag clipping during a take without interrupting it.
 
@@ -34,35 +34,59 @@ Developers can run `pwsh -File scripts/check-capture.ps1` for the optional real-
 
 ## Workflow
 
-1. On Windows, use **Set recording levels** and record a side, or record an untouched WAV with other software. Use a real stereo line input/interface, not an unverified headset microphone input.
-2. Import Side A. Search artist/album and confirm the cassette edition against its sleeve. Select the correct medium for multi-cassette releases.
-3. Confirm A/B labels. Unknown labels are `?`, never silently split halfway. Track order follows the selected release; remove/re-add a row if the source data is out of order.
-4. Set **Leading silence** to the first track's start, then suggest cuts. Missing durations can be entered as seconds; unknown values remain zero/unset. Alternatively set every start manually.
-5. Select a row, listen across its cut, click the waveform and **Set start at cursor**, or type an exact `m:ss.sss` time. The last track runs to **Side end**; trim blank tail there if desired.
+1. On Windows, use **Record** and record a side, or record an untouched WAV with other software. Use a real stereo line input/interface, not an unverified headset microphone input.
+2. Import Side A. Open **Album details** to enter artist/album or find an edition on MusicBrainz. Confirm the cassette against its sleeve and choose the correct medium for multi-cassette releases.
+3. Use **Advanced → Edit track details** to confirm A/B labels. Unknown labels are `?`, never silently split halfway. Track order follows the selected release; remove/re-add a row if the source data is out of order.
+4. If reference durations are available, use **Advanced → Suggest track starts** to enter the first-track offset and suggest cuts. Unknown durations remain unset; exact starts can also be entered in **Edit track details**.
+5. Select a track, listen across its cut, and move its start earlier/later. **Advanced → Fine adjustment** provides exact `m:ss.sss` timing and **Set cut at cursor**. Use **First track begins** on the first track and **Side ends** on the last to trim blank lead-in/tail.
 6. Save an A project. Export after reviewing all starts. Import the B recording, select Side B, check leading silence/cuts, and save a separate B project. A project represents one source recording and selected side; the full album track list is retained for numbering.
 
 Changing A/B changes which track rows are exported, **not** which WAV is loaded. The imported source filename is always shown. Keep original WAVs at their saved paths. Saving a project requires a new filename; existing project files and export folders are protected against overwriting.
 
+## Navigation and progressive disclosure
+
+**Review** and **Record** are the main modes. **Project** holds Import side WAV,
+Open project and Save project copy. Undo/Redo and unsaved state remain visible;
+the same unsaved-change prompts and active-recording guards apply.
+
+Review keeps album lookup and bulk editing collapsed. Record shows controls
+when they become usable: sample listening after a sample exists, its stop action
+during playback, and the take controls after levels are accepted. **Input details**
+retains driver/channel/format information, live and held peak measurements,
+clipping counts, elapsed check time and disconnect. Clipping warnings and lock
+requirements remain visible even with this section closed. Capture format,
+commands, state and file-protection behavior are unchanged.
+
+Export summarizes the selected side, number of tracks and source audio format
+in a labeled block before the existing verified-FLAC export action.
+
 ## Reviewing and correcting cuts
 
 Opening a side project selects its first track and shows only that side's rows,
-while retaining album track numbers (for example 09–16 on Side B). **All album
-tracks** reveals the other side for metadata edits; selecting another side does
-not load another WAV. The recording filename stays visible.
+while retaining album track numbers (for example 09–16 on Side B). The current
+side's track list sits beside the selected-cut waveform. Album metadata and
+MusicBrainz lookup are inside **Album details** instead of a permanent sidebar.
+Selecting another side does not load another WAV. The recording filename stays
+visible.
 
-Use **Previous track / Next track** or select a row. A compact recording overview
-is followed by a detailed waveform around the selected cut, with a time ruler
-and 2-, 8- or 30-second spans. The detail reads only that region in bounded
-chunks on a background thread. Click either waveform or enter an exact
-`m:ss.sss` **Cursor** position and press **Seek**. **Listen across cut** auditions
-three seconds before and after the cut (clamped at the recording edges);
-**Loop audition** repeats until stopped. Playback begins only when requested.
+Use **Previous track / Next track** or select a track from the list. **Listen
+across cut**, **Repeat**, **Stop**, **Move start earlier** and **Move start later**
+remain visible beside the detailed waveform. The earlier/later buttons move
+100 ms per click. **First track begins** is visible on the first track and
+**Side ends** on the last. Playback begins only when requested; cut audition
+plays three seconds before and after the cut, clamped at the recording edges.
 
-Move the cut by 10 or 100 ms with the named buttons; **Alt+Shift+Left/Right**
-nudge it by 10 ms. **Alt+Left/Right** move the cursor by 10 ms. Nudges and
-**Set cut at cursor** keep the cut within its neighboring starts. Free-form
-start fields remain editable and export validates them. **Side trims and
-suggested starts** contains the less frequent trim/suggestion controls.
+**Advanced** retains all secondary controls. **Recording overview** shows the
+whole side. **Fine adjustment** contains 2-, 8- and 30-second spans, centering,
+exact cursor/Seek controls, 10-second playback, ±10/100 ms nudges and **Set cut at
+cursor**. **Edit track details** contains titles, sides, reference durations,
+exact starts, add/remove and **All album tracks**. **Suggest track starts**
+contains the offset, side end, nearby-quiet option and automatic suggestions.
+The detail reads only the local region in bounded chunks on a background thread.
+Keyboard controls remain available: **Alt+Shift+Left/Right** nudge the start
+by 10 ms and **Alt+Left/Right** move the cursor by 10 ms. Nudges and **Set cut at
+cursor** keep the cut within its neighboring starts. Free-form start fields
+remain editable and export validates them.
 
 **Undo / Redo** restores project edits including track removal, replacement,
 metadata, starts and side assignments (up to 100 edit groups). Consecutive
