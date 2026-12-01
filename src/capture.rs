@@ -242,6 +242,8 @@ impl Setup {
         self.connecting = false;
         self.locked = false;
         self.locked_check = None;
+        self.levels = Update::default();
+        self.last_audio = None;
         self.pending = false;
         self.mode.clear();
         self.session = None;
@@ -299,10 +301,13 @@ impl Setup {
                     } else {
                         let path = update.path;
                         if let Some(check) = &self.locked_check {
-                            let result = std::fs::write(
-                                path.with_extension("levels.json"),
-                                serde_json::to_vec_pretty(check).unwrap(),
-                            );
+                            let result = std::fs::OpenOptions::new()
+                                .write(true)
+                                .create_new(true)
+                                .open(path.with_extension("levels.json"))
+                                .and_then(|mut file| {
+                                    file.write_all(&serde_json::to_vec_pretty(check).unwrap())
+                                });
                             if let Err(e) = result {
                                 self.error = Some(format!(
                                     "WAV saved, but could not save the level check: {e}"
@@ -541,6 +546,12 @@ mod tests {
         setup.levels.peaks = [amplitude(-12.0); 2];
         setup.connected = false;
         assert!(!setup.can_lock());
+        setup.fail("Disconnected".into());
+        setup.connected = true;
+        assert!(
+            !setup.can_lock(),
+            "Reconnect must not reuse the previous input check"
+        );
     }
     #[test]
     fn level_guidance_catches_silence_clipping_imbalance_and_headroom() {
