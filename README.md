@@ -10,7 +10,7 @@ A Rust desktop workbench for turning commercially released cassette recordings i
 
 - Windows/macOS GUI built with egui/eframe in Rust; Windows ASIO capture uses a bundled NAudio helper.
 - Windows recording setup: live left/right peak meters, clipping and balance guidance, repeatable 10-second listening samples, manual level lock, and untouched stereo 24-bit/48 kHz WAV recording.
-- Search MusicBrainz cassette editions and choose the exact cassette medium.
+- Search MusicBrainz cassette editions, or use a CD track list as a reference when the cassette is missing.
 - Import mono/stereo 16-bit or 24-bit integer PCM WAV (8–192 kHz, RIFF WAV up to approximately 4 GiB; FLAC export through 96 kHz).
 - Waveform navigation and 10-second playback; audition across a proposed cut.
 - Editable titles, durations, side assignments and millisecond start positions.
@@ -42,6 +42,16 @@ Developers can run `pwsh -File scripts/check-capture.ps1` for the optional real-
 6. Save an A project. Export after reviewing all starts. Import the B recording, select Side B, check leading silence/cuts, and save a separate B project. A project represents one source recording and selected side; the full album track list is retained for numbering.
 
 Changing A/B changes which track rows are exported, **not** which WAV is loaded. The imported source filename is always shown. Keep original WAVs at their saved paths. Saving a project requires a new filename; existing project files and export folders are protected against overwriting.
+
+If **Search cassettes** cannot find your edition, choose **Try CD track list**.
+CD results are labeled as references: titles, order, bonus tracks and lengths
+may differ from your cassette. Select a CD edition and use its medium to import
+titles and available reference durations. Missing lengths stay Unknown; starts
+stay unset, and all CD tracks have side `?`. In **Advanced > Edit track details**,
+All album tracks is enabled for this import: assign A/B from the cassette sleeve
+and check the order before suggesting cuts. Existing cassette years are retained
+when loading a CD reference. Replacing an existing track list still requires
+confirmation and is reversible with Undo.
 
 ## Navigation and progressive disclosure
 

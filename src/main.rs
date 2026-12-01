@@ -31,6 +31,8 @@ struct PureDub {
     audio: Option<Arc<Audio>>,
     releases: Vec<metadata::Release>,
     media: Vec<metadata::Medium>,
+    lookup_format: metadata::Format,
+    lookup_complete: bool,
     tx: mpsc::Sender<Event>,
     rx: mpsc::Receiver<Event>,
     busy: bool,
@@ -100,6 +102,8 @@ impl PureDub {
             audio: None,
             releases: vec![],
             media: vec![],
+            lookup_format: metadata::Format::Cassette,
+            lookup_complete: false,
             tx,
             rx,
             busy: false,
@@ -241,6 +245,7 @@ impl PureDub {
                                 self.saved_project = self.project.clone();
                                 self.releases.clear();
                                 self.media.clear();
+                                self.lookup_complete = false;
                             }
                             self.history.reset(&self.project);
                             self.detail_range = None;
@@ -258,7 +263,11 @@ impl PureDub {
                     self.busy = false;
                     match r {
                         Ok(rs) => {
-                            self.status = if rs.is_empty() {"No cassette editions found. Check the names, or add tracks in Advanced.".into()} else {format!("{} cassette editions found. Choose yours to load its tracks.",rs.len())};
+                            self.lookup_complete = true;
+                            self.status = if rs.is_empty() {
+                                if self.lookup_format == metadata::Format::Cassette {"No cassette editions found. Try a CD track list, or add tracks in Advanced.".into()}
+                                else {"No CD editions found. Check the names, or add tracks in Advanced.".into()}
+                            } else {format!("{} {} editions found. Choose one to load its tracks.",rs.len(),self.lookup_format.name())};
                             self.releases = rs;
                         }
                         Err(e) => self.message(Err(format!("Search failed. Check your connection and try again, or add tracks in Advanced.\n{e}"))),
@@ -269,11 +278,13 @@ impl PureDub {
                     match r {
                         Ok((date, media)) => {
                             self.project.release_id = id;
-                            self.project.year = date;
+                            if self.lookup_format == metadata::Format::Cassette || self.project.year.is_empty() {
+                                self.project.year = date;
+                            }
                             self.media = media;
-                            self.message(Ok(
-                                "Choose the cassette below to use its track list.".into()
-                            ));
+                            self.message(Ok(if self.media.is_empty() {
+                                "This release has no matching media. Choose another edition.".into()
+                            } else {"Choose the medium below to use its track list.".into()}));
                         }
                         Err(e) => self.message(Err(format!("Could not load this edition. Try another result, or add tracks in Advanced.\n{e}"))),
                     }
@@ -406,29 +417,57 @@ impl PureDub {
         let label = ui.label("Album");
         ui.text_edit_singleline(&mut self.project.album)
             .labelled_by(label.id);
-        if ui
-            .add_enabled(
-                !self.busy
-                    && Instant::now() >= self.request_after
-                    && !self.project.artist.trim().is_empty()
-                    && !self.project.album.trim().is_empty(),
-                egui::Button::new("Search MusicBrainz"),
-            )
-            .clicked()
-        {
+        let can_search = !self.busy
+            && Instant::now() >= self.request_after
+            && !self.project.artist.trim().is_empty()
+            && !self.project.album.trim().is_empty();
+        let mut search = None;
+        ui.horizontal_wrapped(|ui| {
+            if ui
+                .add_enabled(can_search, egui::Button::new("Search cassettes"))
+                .clicked()
+            {
+                search = Some(metadata::Format::Cassette);
+            }
+            if ui
+                .add_enabled(can_search, egui::Button::new("Try CD track list"))
+                .clicked()
+            {
+                search = Some(metadata::Format::Cd);
+            }
+        });
+        if let Some(format) = search {
             self.busy = true;
             self.error = false;
-            self.status = "Searching cassette editions…".into();
+            self.lookup_format = format;
+            self.lookup_complete = false;
+            self.releases.clear();
+            self.media.clear();
+            self.status = format!("Searching {} editions…", format.name());
             self.request_after = Instant::now() + Duration::from_millis(1100);
             let tx = self.tx.clone();
             let artist = self.project.artist.clone();
             let album = self.project.album.clone();
             std::thread::spawn(move || {
-                let _ = tx.send(Event::Search(metadata::search(&artist, &album)));
+                let _ = tx.send(Event::Search(metadata::search(&artist, &album, format)));
             });
         }
         ui.small("Only your search terms are sent to MusicBrainz. Audio stays on this PC.");
         ui.separator();
+        if self.lookup_complete {
+            if self.releases.is_empty() {
+                ui.label(if self.lookup_format == metadata::Format::Cassette {
+                    "No cassette editions found. Try CD track list above."
+                } else {
+                    "No CD editions found. Check the names or add tracks in Advanced."
+                });
+            } else {
+                ui.label(RichText::new(format!("{} editions", self.lookup_format.name())).strong());
+            }
+        }
+        if self.lookup_format == metadata::Format::Cd {
+            ui.colored_label(AMBER,"CD reference only: tracks and lengths may differ from your tape. Check the order and assign Side A/B in Advanced > Edit track details.");
+        }
         let mut load = None;
         egui::ScrollArea::vertical()
             .id_salt("releases")
@@ -450,11 +489,14 @@ impl PureDub {
             });
         if let Some(id) = load {
             self.busy = true;
-            self.status = "Fetching cassette track list…".into();
+            self.error = false;
+            self.media.clear();
+            self.status = format!("Fetching {} track list…", self.lookup_format.name());
             self.request_after = Instant::now() + Duration::from_millis(1100);
             let tx = self.tx.clone();
+            let format = self.lookup_format;
             std::thread::spawn(move || {
-                let result = metadata::load(&id);
+                let result = metadata::load(&id, format);
                 let _ = tx.send(Event::Release(id, result));
             });
         }
@@ -473,8 +515,13 @@ impl PureDub {
                 .set_description("Replace all titles, side assignments and start times with this edition's tracks? The original WAV stays unchanged. Undo restores your previous track list.")
                 .set_buttons(rfd::MessageButtons::OkCancel).show()!=rfd::MessageDialogResult::Ok {return;}
             self.project.tracks = self.media[i].tracks.clone();
+            if self.lookup_format == metadata::Format::Cd {
+                self.all_tracks = true;
+            }
             self.select_track(review::first_track(&self.project));
-            let message = if self.media[i].inferred_sides {
+            let message = if self.lookup_format == metadata::Format::Cd {
+                "CD reference loaded. Confirm track order and assign ? tracks to A/B in Advanced > Edit track details before suggesting cuts. Durations may differ from your tape."
+            } else if self.media[i].inferred_sides {
                 "Some side labels are missing. Assign ? tracks to A/B from the cassette sleeve before suggesting cuts."
             } else {
                 "Track list loaded. Confirm it against the cassette sleeve, then suggest cuts."
@@ -754,7 +801,11 @@ impl PureDub {
                 .map(|(i, _)| i)
                 .collect();
             if active.is_empty() {
-                ui.label("No tracks on this side. Find an edition in Album details (Alt+M), or add tracks in Advanced (Alt+A).");
+                if self.project.tracks.iter().any(|t| t.side == "?") {
+                    ui.label("Tracks need side assignments. Open Advanced (Alt+A) > Edit track details, enable All album tracks, and assign ? tracks to A/B from the cassette sleeve.");
+                } else {
+                    ui.label("No tracks on this side. Find an edition in Album details (Alt+M), or add tracks in Advanced (Alt+A).");
+                }
             } else {
                 let stacked = ui.available_width() < 1000.0;
                 let left_width = if stacked {
@@ -1401,6 +1452,8 @@ mod session_tests {
             audio: Some(Arc::new(audio)),
             releases: vec![],
             media: vec![],
+            lookup_format: metadata::Format::Cassette,
+            lookup_complete: false,
             tx,
             rx,
             busy: true,
@@ -1467,6 +1520,28 @@ mod session_tests {
         app.events();
         assert!(app.has_unsaved_changes());
         assert_eq!(app.project.tracks[0].start, "");
+        app.lookup_format = metadata::Format::Cd;
+        app.project.year = "1992".into();
+        app.tx
+            .send(Event::Release(
+                "cd-reference".into(),
+                Ok(("2017".into(), vec![])),
+            ))
+            .unwrap();
+        app.events();
+        assert_eq!(
+            app.project.year, "1992",
+            "A CD reference must not replace the cassette year"
+        );
+        assert!(app.status.contains("no matching media"));
+        app.tx.send(Event::Search(Ok(vec![]))).unwrap();
+        app.events();
+        assert!(app.lookup_complete);
+        assert!(app.status.contains("No CD editions"));
+        app.lookup_format = metadata::Format::Cassette;
+        app.tx.send(Event::Search(Ok(vec![]))).unwrap();
+        app.events();
+        assert!(app.status.contains("Try a CD track list"));
         std::fs::remove_file(&source).unwrap();
         std::fs::remove_file(root.join("invalid.wav")).unwrap();
         std::fs::remove_dir(&root).unwrap();

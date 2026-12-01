@@ -145,3 +145,23 @@ controls. No project edits, playback, capture, or exports were initiated.
 Body and semantic text colors exceed 4.5:1 against the workspace (calculated
 contrast); this is not a full accessibility audit. Six tests and Clippy with
 warnings denied pass; Windows preview compilation succeeds.
+
+## CD metadata fallback — December 1, 2026
+
+Desktop Album details now offers explicit Search cassettes and Try CD track list
+requests using the existing rate-limited MusicBrainz client. Results and medium
+buttons identify their format. CD imports retain titles and available lengths,
+leave starts empty, and force all sides to ?; All album tracks is enabled so
+users can assign sides from the cassette sleeve. Existing years are preserved
+for CD references. Starting a new search or loading another edition clears old
+medium choices. Replacement confirmation and Undo remain in place.
+
+Live native verification searched the Pharcyde album in a separate synthetic
+one-second WAV/empty-track fixture. MusicBrainz returned ten CD editions; one
+loaded a 16-track medium. Import and the Advanced editor exposed titles,
+reference durations (including 41.826 and 273.613 seconds), unknown sides and
+empty starts. No real project was edited or saved. Offline tests cover mixed
+format filtering, absent durations, forced unknown CD sides, empty search
+messages and preservation of the cassette year. Seven tests, formatting, Clippy
+with warnings denied, and Windows compilation pass. Network failures and the
+replacement-confirmation dialog were not exercised anew.
