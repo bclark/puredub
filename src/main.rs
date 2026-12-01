@@ -873,7 +873,7 @@ impl PureDub {
                             for index in &active {
                                 let track=&self.project.tracks[*index];
                                 let title=format!("{:02}  {}",index+1,track.title);
-                                let response=ui.add_sized([left_width-12.0,32.0],egui::Button::selectable(self.selected==*index,title).truncate()).on_hover_text(format!("{} · starts at {}",track.title,track.start));
+                                let response=ui.add_sized([left_width-12.0,32.0],egui::Button::selectable(self.selected==*index,(title,egui::Atom::grow())).truncate()).on_hover_text(format!("{} · starts at {}",track.title,track.start));
                                 if reveal && self.selected==*index {response.scroll_to_me(Some(egui::Align::Center));}
                                 if response.clicked(){self.select_track(*index);}
                             }
