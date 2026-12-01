@@ -284,6 +284,9 @@ impl Setup {
                         .cloned()
                         .unwrap_or_default();
                     self.note = if self.drivers.is_empty() { "No ASIO inputs found. Install your audio interface's ASIO driver, then retry." } else { "Choose your interface, then start the level check." }.into();
+                    if self.drivers.is_empty() {
+                        self.session = None;
+                    }
                 }
                 "connected" => {
                     self.connected = true;
@@ -507,7 +510,8 @@ impl Setup {
 
             }
             ui.add_space(16.0);
-            egui::CollapsingHeader::new("Input details").id_salt("capture_input_details").show(ui,|ui| {
+            let details_key=crate::section_shortcut(ui,egui::Key::D);
+            let details=egui::CollapsingHeader::new("Input details · Alt+D").id_salt("capture_input_details").show(ui,|ui| {
                 egui::Grid::new("capture_configuration").num_columns(2).spacing([20.0,8.0]).show(ui,|ui| {
                     ui.label("Connection");ui.label(if self.connected {"Connected"}else if self.connecting {"Connecting"}else{"Not connected"});ui.end_row();
                     ui.label("Driver");ui.label(if self.driver.is_empty(){"Not selected"}else{&self.driver});ui.end_row();
@@ -531,9 +535,13 @@ impl Setup {
                 ui.label("Input path: Windows ASIO. No automatic gain or processing.");
                 ui.label("Lock remembers this check; it does not control the knobs. Ten seconds is a baseline, not a guarantee for the whole tape.");
             });
+            crate::section_focus(&details.header_response,details_key,"Alt+D focuses input details. Tab between controls; Space opens sections.");
             if self.connecting { ui.spinner(); }
             if !self.note.is_empty() { ui.add_space(8.0);ui.label(&self.note); }
-            if let Some(error)=&self.error { ui.colored_label(HOT,error); }
+            if let Some(error)=&self.error {
+                ui.colored_label(HOT,if self.connected {"Audio operation failed. Stop playback and retry; reconnect the input if needed."}else{"Could not connect to the input. Check the interface and ASIO driver, then retry."});
+                egui::CollapsingHeader::new("Error details").show(ui,|ui|{ui.label(error);});
+            }
         });
     }
 }

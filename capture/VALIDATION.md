@@ -114,3 +114,22 @@ state/protocol/lock logic before their UI methods are byte-for-byte unchanged.
 No state fields, history behavior, keyboard bindings or project formats changed.
 Six tests, formatting, Clippy with warnings denied and Windows compilation pass.
 Full screen-reader and small-window visual validation remain unexercised.
+
+## Clarity and keyboard polish — December 1, 2026
+
+Shortened Review guidance and album headers, clarified loading and search-empty
+messages, and added recovery summaries with technical error details. Empty ASIO
+discovery now releases its helper session so Find audio inputs can be retried.
+
+Native preview checks used the labeled synthetic fixture and a fresh empty
+session. Verified the default layout, empty Review and Record entry, Alt+A/M/D
+focus targets, Space activation of Advanced, and Tab reaching its first enabled
+child. At 130% UI zoom the track list stacked above the selected waveform with
+its audition and timing controls reachable through vertical scrolling. Compact
+track field reflow and failure messages were checked in source; minimum native
+window sizing and full screen-reader behavior were not validated. No hardware
+capture, network failure injection, or real export was performed in this pass.
+
+Six existing tests, formatting, Clippy with warnings denied, and Windows preview
+compilation passed. Recording samples, project schema, and export processing
+were not changed.

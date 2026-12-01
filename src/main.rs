@@ -204,7 +204,7 @@ impl PureDub {
     fn import(&mut self, path: PathBuf, project: Option<Project>) {
         self.stop();
         self.busy = true;
-        self.status = "Reading WAV and building waveform...".into();
+        self.status = "Loading WAV… Building the waveform.".into();
         self.error = false;
         let tx = self.tx.clone();
         let opened_project = project.is_some();
@@ -236,20 +236,17 @@ impl PureDub {
                             self.message(Ok(format!("Imported {} · {} Hz · {}-bit · {} channels · {} full-scale samples",time(a.duration()),a.spec().sample_rate,a.spec().bits_per_sample,a.spec().channels,a.full_scale_samples())));
                             self.audio = Some(Arc::new(a));
                         }
-                        Err(e) => self.message(Err(e)),
+                        Err(e) => self.message(Err(format!("Could not open the recording. Check its path and PCM WAV format, then try again.\n{e}"))),
                     }
                 }
                 Event::Search(r) => {
                     self.busy = false;
                     match r {
                         Ok(rs) => {
-                            self.status = format!(
-                                "{} cassette releases found. Confirm edition and track order.",
-                                rs.len()
-                            );
+                            self.status = if rs.is_empty() {"No cassette editions found. Check the names, or add tracks in Advanced.".into()} else {format!("{} cassette editions found. Choose yours to load its tracks.",rs.len())};
                             self.releases = rs;
                         }
-                        Err(e) => self.message(Err(e)),
+                        Err(e) => self.message(Err(format!("Search failed. Check your connection and try again, or add tracks in Advanced.\n{e}"))),
                     }
                 }
                 Event::Release(id, r) => {
@@ -263,12 +260,12 @@ impl PureDub {
                                 "Choose the cassette below to use its track list.".into()
                             ));
                         }
-                        Err(e) => self.message(Err(e)),
+                        Err(e) => self.message(Err(format!("Could not load this edition. Try another result, or add tracks in Advanced.\n{e}"))),
                     }
                 }
                 Event::Export(r) => {
                     self.busy = false;
-                    self.message(r.map(|n| {
+                    self.message(r.map_err(|e|format!("Export failed. Check free space and choose a new folder. Partial files may remain.\n{e}")).map(|n| {
                         format!(
                             "Exported {n} tagged FLAC tracks into a new folder. Source unchanged."
                         )
@@ -386,8 +383,7 @@ impl PureDub {
         }
     }
     fn release_panel(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Find your cassette");
-        ui.label("Choose the edition, not just the album.");
+        ui.label("Match the edition on your cassette sleeve.");
         ui.add_space(12.0);
         let label = ui.label("Artist");
         ui.text_edit_singleline(&mut self.project.artist)
@@ -472,7 +468,6 @@ impl PureDub {
         }
         ui.add_space(12.0);
         ui.separator();
-        ui.label("Edition details");
         ui.horizontal(|ui| {
             let label = ui.label("Year");
             ui.add(egui::TextEdit::singleline(&mut self.project.year).desired_width(100.0))
@@ -489,8 +484,7 @@ impl PureDub {
         }
         if self.audio.is_none() {
             ui.add_space(16.0);
-            ui.label(RichText::new("Before you record").color(AMBER));
-            ui.small("Use Set recording levels to check your stereo input, listen to a sample, and leave headroom for loud passages.");
+            ui.small("To capture a tape, choose Record and check your levels first.");
         }
     }
     fn select_track(&mut self, index: usize) {
@@ -714,27 +708,19 @@ impl PureDub {
                 self.select_track(review::first_track(&self.project));
             }
         });
-        let album = if self.project.album.is_empty() {
-            "Album details".to_string()
-        } else {
-            format!(
-                "Album details · {} — {}{}",
-                self.project.artist,
-                self.project.album,
-                if self.project.year.is_empty() {
-                    String::new()
-                } else {
-                    format!(" · {}", self.project.year)
-                }
-            )
-        };
-        egui::CollapsingHeader::new(album)
+        let album_key = section_shortcut(ui, egui::Key::M);
+        let album_section = egui::CollapsingHeader::new("Album details · Alt+M")
             .id_salt("review_album")
             .show(ui, |ui| self.release_panel(ui));
+        section_focus(
+            &album_section.header_response,
+            album_key,
+            "Alt+M focuses album details. Tab between controls; Space opens sections.",
+        );
         if self.audio.is_none() {
             ui.add_space(16.0);
-            ui.heading("Open a side recording to review its tracks");
-            ui.label("Use Project → Import side WAV or Open project, or Record to capture a tape.");
+            ui.heading("No recording open");
+            ui.label("Use the Project menu to import a side WAV or open a project. Choose Record to capture a tape.");
         } else {
             let name = std::path::Path::new(&self.project.source)
                 .file_name()
@@ -742,7 +728,7 @@ impl PureDub {
                 .to_string_lossy();
             ui.label(format!("Recording: {name}"))
                 .on_hover_text(&self.project.source);
-            ui.small("Side selection changes the track list and export scope, not the recording.");
+            ui.small("Changing sides filters tracks; it keeps this WAV open.");
             self.ensure_selection();
             let active: Vec<usize> = self
                 .project
@@ -753,16 +739,26 @@ impl PureDub {
                 .map(|(i, _)| i)
                 .collect();
             if active.is_empty() {
-                ui.label("No tracks assigned to this side. Open Advanced → Edit track details to add or assign tracks.");
+                ui.label("No tracks on this side. Find an edition in Album details (Alt+M), or add tracks in Advanced (Alt+A).");
             } else {
-                let left_width = (ui.available_width() * 0.26).clamp(210.0, 300.0);
-                let right_width = (ui.available_width() - left_width - 26.0).max(200.0);
+                let stacked = ui.available_width() < 1000.0;
+                let left_width = if stacked {
+                    ui.available_width()
+                } else {
+                    (ui.available_width() * 0.26).clamp(210.0, 300.0)
+                };
+                let right_width = if stacked {
+                    ui.available_width()
+                } else {
+                    (ui.available_width() - left_width - 26.0).max(200.0)
+                };
                 let review_height = (ui.ctx().content_rect().height() - 540.0).clamp(260.0, 360.0);
-                ui.horizontal_top(|ui| {
-                    ui.allocate_ui_with_layout(Vec2::new(left_width,review_height),egui::Layout::top_down(egui::Align::Min),|ui| {
+                let list_height = if stacked { 170.0 } else { review_height };
+                ui.with_layout(if stacked {egui::Layout::top_down(egui::Align::Min)}else{egui::Layout::left_to_right(egui::Align::Min)},|ui| {
+                    ui.allocate_ui_with_layout(Vec2::new(left_width,list_height),egui::Layout::top_down(egui::Align::Min),|ui| {
                         ui.label(RichText::new(format!("Side {} · {} tracks",self.project.side,active.len())).strong());
                         let reveal=std::mem::take(&mut self.reveal_selected);
-                        egui::ScrollArea::vertical().id_salt(("review_track_list",&self.project.side)).max_height((review_height-30.0).max(200.0)).show(ui,|ui| {
+                        egui::ScrollArea::vertical().id_salt(("review_track_list",&self.project.side)).max_height((list_height-30.0).max(120.0)).show(ui,|ui| {
                             for index in &active {
                                 let track=&self.project.tracks[*index];
                                 let title=format!("{:02}  {}",index+1,track.title);
@@ -772,8 +768,10 @@ impl PureDub {
                             }
                         });
                     });
-                    let (divider,_) = ui.allocate_exact_size(Vec2::new(1.0,review_height),egui::Sense::hover());
-                    ui.painter().line_segment([divider.left_top(),divider.left_bottom()],ui.visuals().widgets.noninteractive.bg_stroke);
+                    if !stacked {
+                        let (divider,_) = ui.allocate_exact_size(Vec2::new(1.0,review_height),egui::Sense::hover());
+                        ui.painter().line_segment([divider.left_top(),divider.left_bottom()],ui.visuals().widgets.noninteractive.bg_stroke);
+                    }
                     ui.allocate_ui_with_layout(Vec2::new(right_width,review_height),egui::Layout::top_down(egui::Align::Min),|ui| {
                         let position=active.iter().position(|i|*i==self.selected).unwrap_or(0);
                         if let Some(track)=self.project.tracks.get(self.selected) {
@@ -809,15 +807,25 @@ impl PureDub {
             }
         }
         ui.add_space(12.0);
-        egui::CollapsingHeader::new("Advanced").id_salt("review_advanced").show(ui,|ui| {
-            ui.label("Precision timing, track metadata and automatic suggestions. Your original WAV stays unchanged.");
-            ui.add_enabled_ui(self.audio.is_some(),|ui| {
-                egui::CollapsingHeader::new("Recording overview").show(ui,|ui|self.waveform(ui,false));
-                egui::CollapsingHeader::new("Fine adjustment").show(ui,|ui|self.fine_adjustment(ui));
+        let advanced_key = section_shortcut(ui, egui::Key::A);
+        let advanced = egui::CollapsingHeader::new("Advanced · Alt+A")
+            .id_salt("review_advanced")
+            .show(ui, |ui| {
+                ui.add_enabled_ui(self.audio.is_some(), |ui| {
+                    egui::CollapsingHeader::new("Recording overview")
+                        .show(ui, |ui| self.waveform(ui, false));
+                    egui::CollapsingHeader::new("Fine adjustment")
+                        .show(ui, |ui| self.fine_adjustment(ui));
+                });
+                egui::CollapsingHeader::new("Edit track details")
+                    .show(ui, |ui| self.track_details(ui));
+                self.suggest_controls(ui);
             });
-            egui::CollapsingHeader::new("Edit track details").show(ui,|ui|self.track_details(ui));
-            self.suggest_controls(ui);
-        });
+        section_focus(
+            &advanced.header_response,
+            advanced_key,
+            "Alt+A focuses Advanced. Tab between controls; Space opens sections.",
+        );
         self.export_controls(ui);
     }
 
@@ -923,33 +931,40 @@ impl PureDub {
     fn track_details(&mut self, ui: &mut egui::Ui) {
         ui.checkbox(&mut self.all_tracks, "All album tracks");
         ui.separator();
-        ui.label("Select a track to review its cut. Reference duration may be unknown; start is the position in this WAV.");
+        ui.label("Start is the position in this WAV. Reference duration can be Unknown.");
         let mut remove = None;
         let mut choose = None;
+        let compact = ui.available_width() < 760.0;
         let title_width = (ui.available_width() - 430.0).clamp(120.0, 500.0);
         egui::ScrollArea::vertical().id_salt(("tracks",&self.project.side,self.all_tracks))
             .max_height(180.0).show(ui,|ui| {
-                egui::Grid::new("track_table").striped(true).num_columns(6).spacing([8.0,6.0]).show(ui,|ui| {
-                    for title in ["Track","Side","Title","Reference (s)","Start",""] {ui.label(title);}ui.end_row();
+                egui::Grid::new(("track_table",compact)).striped(true).num_columns(if compact {2}else{6}).spacing([8.0,6.0]).show(ui,|ui| {
+                    if !compact {for title in ["Track","Side","Title","Reference (s)","Start",""] {ui.label(title);}ui.end_row();}
                     for (i,t) in self.project.tracks.iter_mut().enumerate() {
                         if !self.all_tracks && t.side!=self.project.side {continue;}
+                            if compact {ui.label("Track");}
                             let selected=ui.selectable_label(self.selected==i,format!("{:02}",i+1));
                             if selected.clicked(){choose=Some(i);}
                             if self.reveal_selected && self.selected==i {selected.scroll_to_me(Some(egui::Align::Center));}
+                            if compact {ui.end_row();ui.label("Side");}
                             let response=egui::ComboBox::from_id_salt(("side",i)).selected_text(&t.side).width(40.0).show_ui(ui,|ui| {
                                 for side in ["A","B","?"]{ui.selectable_value(&mut t.side,side.into(),side);}
                             }).response;
                             response.widget_info(||egui::WidgetInfo::labeled(egui::WidgetType::ComboBox,ui.is_enabled(),format!("Track {:02} side",i+1)));
+                            if compact {ui.end_row();ui.label("Title");}
                             let response=ui.add_sized([title_width,28.0],egui::TextEdit::singleline(&mut t.title).id_salt(("title",i)));
                             name_edit(&response,&t.title,format!("Track {:02} title",i+1));
+                            if compact {ui.end_row();ui.label("Reference (s)");}
                             let mut seconds=t.length_ms.unwrap_or(0) as f64/1000.0;
                             let response=ui.add(egui::DragValue::new(&mut seconds).range(0.0..=7200.0).speed(0.1).max_decimals(3)
                                 .custom_formatter(|v,_|if v==0.0 {"Unknown".into()}else{format!("{v:.3}")}));
                             response.widget_info(||egui::WidgetInfo::labeled(egui::WidgetType::DragValue,ui.is_enabled(),format!("Track {:02} reference duration in seconds; zero means unknown",i+1)));
                             if response.changed(){t.length_ms=if seconds>0.0{Some((seconds*1000.0).round() as u64)}else{None};}
+                            if compact {ui.end_row();ui.label("Start");}
                             let response=ui.add_sized([105.0,28.0],egui::TextEdit::singleline(&mut t.start).id_salt(("start",i)));
                             name_edit(&response,&t.start,format!("Track {:02} start in recording, minutes seconds milliseconds",i+1));
                             if response.changed() && i==self.selected && let Ok(start)=parse_time(&t.start){self.detail_center=start;}
+                            if compact {ui.end_row();ui.label("");}
                             if ui.small_button("Remove").on_hover_text("Remove this track. Undo restores the row and its timing.").clicked(){remove=Some(i);}
                             ui.end_row();
                     }
@@ -978,7 +993,7 @@ impl PureDub {
                 });
                 self.select_track(self.project.tracks.len() - 1);
             }
-            ui.label("Edits are reversible with Undo / Redo.");
+            ui.small("Undo restores removed tracks and timing edits.");
         });
     }
     fn export_controls(&mut self, ui: &mut egui::Ui) {
@@ -1133,13 +1148,23 @@ impl eframe::App for PureDub {
                     &self.status
                 };
                 ui.label(
-                    RichText::new(status).color(if self.error && !self.show_capture {
-                        Color32::from_rgb(255, 150, 140)
-                    } else {
-                        CYAN
-                    }),
+                    RichText::new(status.lines().next().unwrap_or(status)).color(
+                        if self.error && !self.show_capture {
+                            Color32::from_rgb(255, 150, 140)
+                        } else {
+                            CYAN
+                        },
+                    ),
                 );
             });
+            if self.error
+                && !self.show_capture
+                && let Some((_, details)) = self.status.split_once('\n')
+            {
+                egui::CollapsingHeader::new("Error details").show(ui, |ui| {
+                    ui.label(details);
+                });
+            }
             ui.add_space(5.0);
         });
         egui::CentralPanel::default().show(ctx, |ui| {
@@ -1206,6 +1231,21 @@ impl eframe::App for PureDub {
             None
         };
         self.history.observe(&self.project, text_field);
+    }
+}
+
+pub(crate) fn section_shortcut(ui: &mut egui::Ui, key: egui::Key) -> bool {
+    ui.is_enabled()
+        && ui.input_mut(|i| {
+            i.consume_shortcut(&egui::KeyboardShortcut::new(egui::Modifiers::ALT, key))
+        })
+}
+
+pub(crate) fn section_focus(response: &egui::Response, requested: bool, hint: &str) {
+    response.clone().on_hover_text(hint);
+    if requested {
+        response.request_focus();
+        response.scroll_to_me(Some(egui::Align::Min));
     }
 }
 

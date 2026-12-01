@@ -10,3 +10,5 @@ Record presents connection, live stereo meters, actionable level guidance, sampl
 
 Use proportional type for labels and track names (16 logical pixels body, 14 minimum secondary), monospace for time and measured audio information. Align related values in labeled grids, use 8-pixel spacing within groups and 12–16 pixels between groups, and inherit the established navy/cyan/amber palette. Native file dialogs. Keyboard focus remains visible; controls have descriptive labels and tooltips. Busy work runs away from the UI thread. No fabricated track data in the empty state.
 
+Below 1000 logical pixels of content width, Review stacks the track list above the selected cut. Below 760 pixels, editable track details use label/value rows. Alt+A focuses Advanced, Alt+M Album details, and Alt+D Input details; Space or Enter activates the focused disclosure and Tab reaches its controls. Keep disclosure titles short and put full metadata in labeled fields. Error summaries give a recovery action; technical details remain available in a separate disclosure.
+
