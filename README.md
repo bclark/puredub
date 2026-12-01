@@ -8,7 +8,8 @@ A Rust desktop workbench for turning commercially released cassette recordings i
 
 ## Current preview: 0.1.0
 
-- Windows/macOS GUI built with egui/eframe, entirely in Rust.
+- Windows/macOS GUI built with egui/eframe in Rust; Windows ASIO capture uses a bundled NAudio helper.
+- Windows recording setup: live left/right peak meters, clipping and balance guidance, repeatable 10-second listening samples, manual level lock, and untouched stereo 24-bit/48 kHz WAV recording.
 - Search MusicBrainz cassette editions and choose the exact cassette medium.
 - Import mono/stereo 16-bit or 24-bit integer PCM WAV (8–192 kHz, RIFF WAV up to approximately 4 GiB; FLAC export through 96 kHz).
 - Waveform navigation and 10-second playback; audition across a proposed cut.
@@ -17,11 +18,23 @@ A Rust desktop workbench for turning commercially released cassette recordings i
 - Save/reopen a side project, referencing the original recording. Unsaved edits are marked, with a save/discard/cancel prompt before switching recordings, opening projects or closing. Failed loads preserve the current session.
 - Export one side to a **new** folder of numbered FLAC files with artist, album, year and track tags. No overwrites, processing, resampling or fades. Failed exports retain partial files and explain where they are.
 
-Live recording, album artwork retrieval, fingerprinting, float-WAV/FLAC import, zoomable waveform and signed installers are not implemented yet. Verify stereo capture hardware before live recording work. This is an early preview, not a production archival tool.
+Album artwork retrieval, fingerprinting, float-WAV/FLAC import, zoomable waveform and signed installers are not implemented yet. Live capture currently requires Windows and an installed ASIO interface driver with two inputs at 48 kHz. macOS and Android still use WAV import. This is an early preview, not a production archival tool.
+
+## Recording level setup (Windows)
+
+Open **Set recording levels**, find your audio inputs, select the interface's ASIO driver and start the check. Inputs 1 and 2 become left and right. Play a loud section, adjust the tape player's volume and interface gains, then reset the peak check after each adjustment. A suggested peak range of **−18 to −6 dBFS** leaves room for louder passages; it is guidance, not automatic gain control. A difference over 6 dB prompts a connection/gain check, since some recordings also have natural stereo differences.
+
+Capture a fresh **10-second sample** whenever needed and listen through headphones to avoid feedback. Monitoring does not route the input to speakers. Locking requires at least ten seconds of stereo signal without clipping or peaks above −1 dBFS; the recommended target can be overridden by your decision. **Lock in these levels** records your check, not the physical knob positions. No hardware setting is changed. If clipping appears after locking, setup unlocks for another check. The app continues to flag clipping during a take without interrupting it.
+
+Once locked, stop and rewind the tape. Choose a new WAV filename with **Start side recording**; wait for **Recording — press Play** before starting the tape. **Stop and open recording** finalizes the WAV and opens it for editing, with the normal unsaved-project prompt. A take stops automatically after two hours, below the standard RIFF WAV size limit. Existing files are protected. The adjacent `.levels.json` stores the pre-recording level check. It does not certify the levels of the entire take.
+
+The helper and NAudio 1.10.0 .NET Framework assembly are embedded in the executable and extracted into a unique local temporary directory. It uses Windows PowerShell 5.1 and .NET Framework included with Windows; no PowerShell 7 installation is needed. It does not download or install software at runtime. Test samples remain there for this session; side recordings go to your chosen destination. Disconnects and buffer overruns stop capture with an error and finalize the partial WAV; disk errors retain any partial file and attempt to finalize its header. Do not unplug the interface or change driver settings while recording. Capture is local; no audio is uploaded. NAudio 1.10.0's Microsoft Public License is in `capture/vendor/NAudio-LICENSE.txt`.
+
+Developers can run `pwsh -File scripts/check-capture.ps1` for the optional real-interface check. The test runner uses PowerShell 7; the app helper uses built-in Windows PowerShell. It captures a 10-second sample and a short take into a fresh temporary directory and checks stereo format, finalization and overwrite protection. See [capture/VALIDATION.md](capture/VALIDATION.md) for the checked scope.
 
 ## Workflow
 
-1. Record each cassette side as an untouched WAV using existing recording software. Use a real stereo line input/interface, not an unverified headset microphone input.
+1. On Windows, use **Set recording levels** and record a side, or record an untouched WAV with other software. Use a real stereo line input/interface, not an unverified headset microphone input.
 2. Import Side A. Search artist/album and confirm the cassette edition against its sleeve. Select the correct medium for multi-cassette releases.
 3. Confirm A/B labels. Unknown labels are `?`, never silently split halfway. Track order follows the selected release; remove/re-add a row if the source data is out of order.
 4. Set **Leading silence** to the first track's start, then suggest cuts. Missing durations can be entered as seconds; unknown values remain zero/unset. Alternatively set every start manually.
