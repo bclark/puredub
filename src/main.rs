@@ -1,7 +1,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 use puredub_core as audio;
 mod capture;
+mod history;
 mod metadata;
+mod review;
 
 use audio::{Audio, Project, Track, parse_time, time};
 use eframe::egui::{self, Color32, RichText, Vec2};
@@ -18,6 +20,7 @@ enum Event {
     Search(Result<Vec<metadata::Release>, String>),
     Release(String, Result<(String, Vec<metadata::Medium>), String>),
     Export(Result<usize, String>),
+    Detail(u64, Result<Vec<f32>, String>),
 }
 
 struct PureDub {
@@ -42,6 +45,17 @@ struct PureDub {
     icon: Option<egui::TextureHandle>,
     capture: capture::Setup,
     show_capture: bool,
+    history: history::History,
+    all_tracks: bool,
+    reveal_selected: bool,
+    detail_center: f64,
+    detail_span: f64,
+    detail_range: Option<(usize, usize)>,
+    detail_generation: u64,
+    detail_peaks: Option<Vec<f32>>,
+    detail_loading: bool,
+    cursor_text: String,
+    loop_cut: bool,
 }
 
 impl PureDub {
@@ -59,6 +73,9 @@ impl PureDub {
         style
             .text_styles
             .insert(egui::TextStyle::Body, egui::FontId::proportional(16.0));
+        style
+            .text_styles
+            .insert(egui::TextStyle::Small, egui::FontId::proportional(14.0));
         cc.egui_ctx.set_style(style);
         let (tx, rx) = mpsc::channel();
         let icon = load_icon().map(|i| cc.egui_ctx.load_texture("PureDub", i, Default::default()));
@@ -84,6 +101,17 @@ impl PureDub {
             icon,
             capture: capture::Setup::default(),
             show_capture: false,
+            history: history::History::default(),
+            all_tracks: false,
+            reveal_selected: true,
+            detail_center: 0.0,
+            detail_span: 8.0,
+            detail_range: None,
+            detail_generation: 0,
+            detail_peaks: None,
+            detail_loading: false,
+            cursor_text: time(0.0),
+            loop_cut: false,
         };
         if let Some(path) = std::env::args_os().nth(1) {
             let path = PathBuf::from(path);
@@ -114,6 +142,7 @@ impl PureDub {
         };
     }
     fn stop(&mut self) {
+        self.loop_cut = false;
         if let Some(s) = self.sink.take() {
             s.stop();
         }
@@ -187,9 +216,9 @@ impl PureDub {
     }
     fn events(&mut self) {
         while let Ok(event) = self.rx.try_recv() {
-            self.busy = false;
             match event {
                 Event::Audio(r) => {
+                    self.busy = false;
                     match *r {
                         Ok((project, a, opened_project)) => {
                             self.project = project;
@@ -198,36 +227,65 @@ impl PureDub {
                                 self.releases.clear();
                                 self.media.clear();
                             }
-                            self.selected = 0;
-                            self.cursor = 0.0;
+                            self.history.reset(&self.project);
+                            self.detail_range = None;
+                            self.detail_peaks = None;
+                            self.detail_loading = false;
+                            self.detail_generation += 1;
+                            self.select_track(review::first_track(&self.project));
                             self.message(Ok(format!("Imported {} · {} Hz · {}-bit · {} channels · {} full-scale samples",time(a.duration()),a.spec().sample_rate,a.spec().bits_per_sample,a.spec().channels,a.full_scale_samples())));
                             self.audio = Some(Arc::new(a));
                         }
                         Err(e) => self.message(Err(e)),
                     }
                 }
-                Event::Search(r) => match r {
-                    Ok(rs) => {
-                        self.status = format!(
-                            "{} cassette releases found. Confirm edition and track order.",
-                            rs.len()
-                        );
-                        self.releases = rs;
+                Event::Search(r) => {
+                    self.busy = false;
+                    match r {
+                        Ok(rs) => {
+                            self.status = format!(
+                                "{} cassette releases found. Confirm edition and track order.",
+                                rs.len()
+                            );
+                            self.releases = rs;
+                        }
+                        Err(e) => self.message(Err(e)),
                     }
-                    Err(e) => self.message(Err(e)),
-                },
-                Event::Release(id, r) => match r {
-                    Ok((date, media)) => {
-                        self.project.release_id = id;
-                        self.project.year = date;
-                        self.media = media;
-                        self.message(Ok("Choose the cassette below to use its track list.".into()));
+                }
+                Event::Release(id, r) => {
+                    self.busy = false;
+                    match r {
+                        Ok((date, media)) => {
+                            self.project.release_id = id;
+                            self.project.year = date;
+                            self.media = media;
+                            self.message(Ok(
+                                "Choose the cassette below to use its track list.".into()
+                            ));
+                        }
+                        Err(e) => self.message(Err(e)),
                     }
-                    Err(e) => self.message(Err(e)),
-                },
-                Event::Export(r) => self.message(r.map(|n| {
-                    format!("Exported {n} tagged FLAC tracks into a new folder. Source unchanged.")
-                })),
+                }
+                Event::Export(r) => {
+                    self.busy = false;
+                    self.message(r.map(|n| {
+                        format!(
+                            "Exported {n} tagged FLAC tracks into a new folder. Source unchanged."
+                        )
+                    }));
+                }
+                Event::Detail(generation, result) => {
+                    if generation == self.detail_generation {
+                        self.detail_loading = false;
+                        match result {
+                            Ok(peaks) => self.detail_peaks = Some(peaks),
+                            Err(e) => {
+                                self.detail_peaks = Some(Vec::new());
+                                self.message(Err(e));
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -272,6 +330,24 @@ impl PureDub {
         Ok("Suggested starts are ready. Listen across each cut before exporting; the last track ends at Side end.".into())
     }
     fn files(&mut self, ui: &mut egui::Ui) {
+        if ui
+            .add_enabled(self.history.can_undo(), egui::Button::new("Undo"))
+            .on_hover_text("Undo the last project edit (Ctrl+Z outside a text field).")
+            .clicked()
+        {
+            self.history.undo(&mut self.project);
+            self.ensure_selection();
+            self.select_track(self.selected);
+        }
+        if ui
+            .add_enabled(self.history.can_redo(), egui::Button::new("Redo"))
+            .on_hover_text("Redo the last project edit (Ctrl+Shift+Z outside a text field).")
+            .clicked()
+        {
+            self.history.redo(&mut self.project);
+            self.ensure_selection();
+            self.select_track(self.selected);
+        }
         if ui.button("Import side WAV…").clicked()
             && let Some(p) = rfd::FileDialog::new()
                 .add_filter("PCM WAV", &["wav"])
@@ -299,7 +375,7 @@ impl PureDub {
                 Err(e) => self.message(Err(e)),
             }
         }
-        if ui.button("Save project...").clicked() {
+        if ui.button("Save project copy…").clicked() {
             self.save_project();
         }
     }
@@ -307,10 +383,12 @@ impl PureDub {
         ui.heading("Find your cassette");
         ui.label("Choose the edition, not just the album.");
         ui.add_space(12.0);
-        ui.label("Artist");
-        ui.text_edit_singleline(&mut self.project.artist);
-        ui.label("Album");
-        ui.text_edit_singleline(&mut self.project.album);
+        let label = ui.label("Artist");
+        ui.text_edit_singleline(&mut self.project.artist)
+            .labelled_by(label.id);
+        let label = ui.label("Album");
+        ui.text_edit_singleline(&mut self.project.album)
+            .labelled_by(label.id);
         if ui
             .add_enabled(
                 !self.busy
@@ -373,8 +451,12 @@ impl PureDub {
             }
         }
         if let Some(i) = chosen {
+            if !self.project.tracks.is_empty() && rfd::MessageDialog::new()
+                .set_title("Replace the album track list?")
+                .set_description("Replace all titles, side assignments and start times with this edition's tracks? The original WAV stays unchanged. Undo restores your previous track list.")
+                .set_buttons(rfd::MessageButtons::OkCancel).show()!=rfd::MessageDialogResult::Ok {return;}
             self.project.tracks = self.media[i].tracks.clone();
-            self.selected = 0;
+            self.select_track(review::first_track(&self.project));
             let message = if self.media[i].inferred_sides {
                 "Some side labels are missing. Assign ? tracks to A/B from the cassette sleeve before suggesting cuts."
             } else {
@@ -386,8 +468,9 @@ impl PureDub {
         ui.separator();
         ui.label("Edition details");
         ui.horizontal(|ui| {
-            ui.label("Year");
-            ui.add(egui::TextEdit::singleline(&mut self.project.year).desired_width(100.0));
+            let label = ui.label("Year");
+            ui.add(egui::TextEdit::singleline(&mut self.project.year).desired_width(100.0))
+                .labelled_by(label.id);
         });
         if !self.project.release_id.is_empty() {
             ui.hyperlink_to(
@@ -398,189 +481,443 @@ impl PureDub {
                 ),
             );
         }
-        ui.add_space(16.0);
-        ui.label(RichText::new("Before you record").color(AMBER));
-        ui.small("Use Set recording levels to check your stereo input, listen to a sample, and leave headroom for loud passages.");
+        if self.audio.is_none() {
+            ui.add_space(16.0);
+            ui.label(RichText::new("Before you record").color(AMBER));
+            ui.small("Use Set recording levels to check your stereo input, listen to a sample, and leave headroom for loud passages.");
+        }
     }
-    fn waveform(&mut self, ui: &mut egui::Ui) {
-        let (rect, response) =
-            ui.allocate_exact_size(Vec2::new(ui.available_width(), 155.0), egui::Sense::click());
-        let painter = ui.painter_at(rect);
-        painter.rect_filled(rect, 6.0, Color32::from_rgb(10, 18, 25));
-        if let Some(a) = &self.audio {
-            let mid = rect.center().y;
-            painter.line_segment(
-                [egui::pos2(rect.left(), mid), egui::pos2(rect.right(), mid)],
-                egui::Stroke::new(1.0_f32, Color32::from_gray(65)),
+    fn select_track(&mut self, index: usize) {
+        self.stop();
+        self.selected = index.min(self.project.tracks.len().saturating_sub(1));
+        self.cursor = self
+            .project
+            .tracks
+            .get(self.selected)
+            .and_then(|t| parse_time(&t.start).ok())
+            .unwrap_or(0.0);
+        self.cursor_text = time(self.cursor);
+        self.detail_center = self.cursor;
+        self.reveal_selected = true;
+    }
+    fn ensure_selection(&mut self) {
+        if !self
+            .project
+            .tracks
+            .get(self.selected)
+            .is_some_and(|t| t.side == self.project.side)
+        {
+            self.select_track(review::first_track(&self.project));
+        }
+    }
+    fn adjust_cut(&mut self, delta: f64) {
+        let Some(audio) = &self.audio else {
+            return;
+        };
+        let Some(track) = self.project.tracks.get(self.selected) else {
+            return;
+        };
+        let Ok(start) = parse_time(&track.start) else {
+            return;
+        };
+        let next = (start + delta).max(0.0);
+        if review::valid_cut(&self.project, self.selected, next, audio.duration()) {
+            self.project.tracks[self.selected].start = time(next);
+            self.select_track(self.selected);
+        } else {
+            self.message(Err(
+                "Keep this start inside the recording and between its neighboring track starts."
+                    .into(),
+            ));
+        }
+    }
+    fn audition_cut(&mut self) {
+        let start = self
+            .project
+            .tracks
+            .get(self.selected)
+            .and_then(|t| parse_time(&t.start).ok());
+        if let Some(start) = start {
+            let Some(audio) = &self.audio else {
+                return;
+            };
+            if start >= audio.duration() {
+                self.message(Err(
+                    "Enter a track start inside this recording before auditioning.".into(),
+                ));
+                return;
+            }
+            let first = (start - 3.0).max(0.0);
+            let last = (start + 3.0).min(audio.duration());
+            let repeat = self.loop_cut;
+            match self.play(first, last - first) {
+                Ok(()) => self.loop_cut = repeat,
+                Err(e) => self.message(Err(e)),
+            }
+        }
+    }
+    fn request_detail(&mut self) {
+        let Some(a) = &self.audio else {
+            return;
+        };
+        let (start, end) = review::window(self.detail_center, self.detail_span, a.duration());
+        let range = (a.frame(start), a.frame(end));
+        if self.detail_range == Some(range) || self.detail_loading {
+            return;
+        }
+        self.detail_range = Some(range);
+        self.detail_generation += 1;
+        self.detail_peaks = None;
+        self.detail_loading = true;
+        let generation = self.detail_generation;
+        let audio = a.clone();
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(Event::Detail(
+                generation,
+                review::peaks(&audio, range.0, range.1),
+            ));
+        });
+    }
+    fn waveform(&mut self, ui: &mut egui::Ui, detail: bool) {
+        let (rect, response) = ui.allocate_exact_size(
+            Vec2::new(ui.available_width(), if detail { 90.0 } else { 48.0 }),
+            egui::Sense::click(),
+        );
+        response.widget_info(||egui::WidgetInfo::labeled(egui::WidgetType::Other,ui.is_enabled(),if detail {"Cut detail waveform. Use the cursor field or Alt and arrow keys to seek."} else {"Recording overview waveform. Click to seek; use the cursor field for keyboard navigation."}));
+        let p = ui.painter_at(rect);
+        p.rect_filled(rect, 4.0, Color32::from_rgb(10, 18, 25));
+        let Some(audio) = &self.audio else {
+            p.text(
+                rect.center(),
+                egui::Align2::CENTER_CENTER,
+                "Import a WAV or set recording levels to begin",
+                egui::FontId::proportional(16.0),
+                CYAN,
             );
-            for (i, peak) in a.peaks().iter().enumerate() {
-                let x = rect.left() + i as f32 / a.peaks().len() as f32 * rect.width();
-                let h = peak * rect.height() * 0.44;
-                painter.line_segment(
-                    [egui::pos2(x, mid - h), egui::pos2(x, mid + h)],
-                    egui::Stroke::new(1.0_f32, CYAN),
+            return;
+        };
+        let (start, end) = if detail {
+            review::window(self.detail_center, self.detail_span, audio.duration())
+        } else {
+            (0.0, audio.duration())
+        };
+        let span = (end - start).max(0.0001);
+        let x = |s: f64| rect.left() + ((s - start) / span) as f32 * rect.width();
+        let bottom = rect.bottom() - 20.0;
+        let mid = (rect.top() + bottom) / 2.0;
+        let peaks = if detail {
+            self.detail_peaks.as_deref().unwrap_or(&[])
+        } else {
+            audio.peaks()
+        };
+        for (i, peak) in peaks.iter().enumerate() {
+            let px = rect.left() + i as f32 / peaks.len() as f32 * rect.width();
+            let h = peak * (bottom - rect.top()) * 0.44;
+            p.line_segment(
+                [egui::pos2(px, mid - h), egui::pos2(px, mid + h)],
+                egui::Stroke::new(1.0_f32, CYAN),
+            );
+        }
+        if detail && self.detail_peaks.is_none() {
+            p.text(
+                rect.center(),
+                egui::Align2::CENTER_CENTER,
+                "Reading cut detail…",
+                egui::FontId::proportional(14.0),
+                CYAN,
+            );
+        }
+        for (i, track) in self
+            .project
+            .tracks
+            .iter()
+            .enumerate()
+            .filter(|(_, t)| t.side == self.project.side)
+        {
+            if let Ok(s) = parse_time(&track.start)
+                && s >= start
+                && s <= end
+            {
+                let color = if i == self.selected {
+                    Color32::WHITE
+                } else {
+                    AMBER
+                };
+                p.line_segment(
+                    [egui::pos2(x(s), rect.top()), egui::pos2(x(s), bottom)],
+                    egui::Stroke::new(if i == self.selected { 2.0_f32 } else { 1.0_f32 }, color),
+                );
+                p.text(
+                    egui::pos2(x(s) + 4.0, rect.top() + 3.0),
+                    egui::Align2::LEFT_TOP,
+                    format!("{:02}", i + 1),
+                    egui::FontId::monospace(12.0),
+                    color,
                 );
             }
-            for (i, t) in self
+        }
+        if self.cursor >= start && self.cursor <= end {
+            p.line_segment(
+                [
+                    egui::pos2(x(self.cursor), rect.top()),
+                    egui::pos2(x(self.cursor), bottom),
+                ],
+                egui::Stroke::new(1.0_f32, AMBER),
+            );
+        }
+        for i in 0..=4 {
+            let s = start + span * i as f64 / 4.0;
+            let align = if i == 4 {
+                egui::Align2::RIGHT_TOP
+            } else {
+                egui::Align2::LEFT_TOP
+            };
+            p.text(
+                egui::pos2(x(s), bottom + 3.0),
+                align,
+                time(s),
+                egui::FontId::monospace(12.0),
+                Color32::from_rgb(230, 238, 242),
+            );
+        }
+        if response.clicked()
+            && let Some(pos) = response.interact_pointer_pos()
+        {
+            let seconds = (start + (pos.x - rect.left()) as f64 / rect.width() as f64 * span)
+                .clamp(0.0, audio.duration());
+            self.stop();
+            self.cursor = seconds;
+            self.cursor_text = time(seconds);
+            if !detail {
+                self.detail_center = seconds;
+            }
+        }
+    }
+    fn workbench(&mut self, ui: &mut egui::Ui) {
+        ui.spacing_mut().item_spacing.y = 6.0;
+        ui.spacing_mut().button_padding = Vec2::new(10.0, 5.0);
+        ui.horizontal_wrapped(|ui| {
+            ui.heading("Review tracks");
+            let changed = ui
+                .selectable_value(&mut self.project.side, "A".into(), "Side A")
+                .changed()
+                | ui.selectable_value(&mut self.project.side, "B".into(), "Side B")
+                    .changed();
+            if changed {
+                self.select_track(review::first_track(&self.project));
+            }
+            ui.checkbox(&mut self.all_tracks, "All album tracks");
+        });
+        if self.project.source.is_empty() {
+            ui.label("Import a side WAV, or use Set recording levels to capture a tape.");
+        } else {
+            let name = std::path::Path::new(&self.project.source)
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy();
+            ui.label(format!(
+                "Recording: {name} · Side selection filters tracks; it does not switch the WAV."
+            ))
+            .on_hover_text(&self.project.source);
+        }
+        self.waveform(ui, false);
+        self.ensure_selection();
+        if self.audio.is_some() {
+            let active: Vec<usize> = self
                 .project
                 .tracks
                 .iter()
                 .enumerate()
                 .filter(|(_, t)| t.side == self.project.side)
-            {
-                if let Ok(s) = parse_time(&t.start)
-                    && s <= a.duration()
-                {
-                    let x = rect.left() + (s / a.duration()) as f32 * rect.width();
-                    painter.line_segment(
-                        [egui::pos2(x, rect.top()), egui::pos2(x, rect.bottom())],
-                        egui::Stroke::new(1.5_f32, AMBER),
-                    );
-                    painter.text(
-                        egui::pos2(x + 3.0, rect.top() + 5.0),
-                        egui::Align2::LEFT_TOP,
-                        format!("{}", i + 1),
-                        egui::FontId::monospace(12.0),
-                        AMBER,
-                    );
-                }
-            }
-            let x = rect.left() + (self.cursor / a.duration()) as f32 * rect.width();
-            painter.line_segment(
-                [egui::pos2(x, rect.top()), egui::pos2(x, rect.bottom())],
-                egui::Stroke::new(2.0_f32, Color32::WHITE),
-            );
-            if response.clicked()
-                && let Some(pos) = response.interact_pointer_pos()
-            {
-                let seconds = ((pos.x - rect.left()) / rect.width()) as f64 * a.duration();
-                self.stop();
-                self.cursor = seconds;
-            }
-        } else {
-            painter.text(
-                rect.center(),
-                egui::Align2::CENTER_CENTER,
-                "Your side recording will appear here",
-                egui::FontId::proportional(19.0),
-                Color32::from_rgb(157, 178, 190),
-            );
-        }
-    }
-    fn workbench(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal(|ui| {
-            ui.heading("Side workbench");
-            ui.add_space(12.0);
-            ui.selectable_value(&mut self.project.side, "A".into(), "Side A");
-            ui.selectable_value(&mut self.project.side, "B".into(), "Side B");
-        });
-        ui.label(if self.project.source.is_empty() {
-            "No recording imported"
-        } else {
-            &self.project.source
-        });
-        self.waveform(ui);
-        ui.add_enabled_ui(self.audio.is_some(), |ui| {
-            ui.horizontal(|ui| {
+                .map(|(i, _)| i)
+                .collect();
+            let position = active.iter().position(|i| *i == self.selected);
+            ui.horizontal_wrapped(|ui| {
                 if ui
-                    .button(RichText::new("Play 10 seconds").color(AMBER))
+                    .add_enabled(
+                        position.is_some_and(|p| p > 0),
+                        egui::Button::new("Previous track"),
+                    )
                     .clicked()
                 {
-                    let r = self.play(self.cursor, 10.0);
-                    if let Err(e) = r {
-                        self.message(Err(e));
+                    self.select_track(active[position.unwrap() - 1]);
+                }
+                if ui
+                    .add_enabled(
+                        position.is_some_and(|p| p + 1 < active.len()),
+                        egui::Button::new("Next track"),
+                    )
+                    .clicked()
+                {
+                    self.select_track(active[position.unwrap() + 1]);
+                }
+                if let Some(t) = self.project.tracks.get(self.selected) {
+                    ui.label(
+                        RichText::new(format!("{:02} · {}", self.selected + 1, t.title)).strong(),
+                    );
+                }
+            });
+            if !active.is_empty() {
+                self.request_detail();
+                self.waveform(ui, true);
+                ui.horizontal_wrapped(|ui| {
+                    let selected = self
+                        .project
+                        .tracks
+                        .get(self.selected)
+                        .and_then(|t| parse_time(&t.start).ok());
+                    if ui
+                        .add_enabled(
+                            selected.is_some(),
+                            egui::Button::new(RichText::new("Listen across cut").color(AMBER)),
+                        )
+                        .clicked()
+                    {
+                        self.audition_cut();
+                    }
+                    ui.checkbox(&mut self.loop_cut, "Loop audition");
+                    if ui.button("Stop").clicked() {
+                        self.stop();
+                    }
+                    let label = ui.label("Detail span");
+                    egui::ComboBox::from_id_salt("detail_span")
+                        .selected_text(format!("{} seconds", self.detail_span))
+                        .show_ui(ui, |ui| {
+                            for span in [2.0, 8.0, 30.0] {
+                                ui.selectable_value(
+                                    &mut self.detail_span,
+                                    span,
+                                    format!("{span} seconds"),
+                                );
+                            }
+                        })
+                        .response
+                        .labelled_by(label.id);
+                    if ui.button("Center on cut").clicked()
+                        && let Some(start) = selected
+                    {
+                        self.detail_center = start;
+                    }
+                    if ui.button("Center on cursor").clicked() {
+                        self.detail_center = self.cursor;
+                    }
+                });
+                ui.horizontal_wrapped(|ui| {
+                    ui.label("Move cut");
+                    for (label,delta) in [("−100 ms",-0.1),("−10 ms",-0.01),("+10 ms",0.01),("+100 ms",0.1)] {
+                        if ui.button(label).on_hover_text("Moves the selected track start; Undo restores it. Alt+Shift+Left/Right moves by 10 ms.").clicked() {self.adjust_cut(delta);}
+                    }
+                    if ui.button("Set cut at cursor").clicked() {
+                        let duration=self.audio.as_ref().unwrap().duration();
+                        if review::valid_cut(&self.project,self.selected,self.cursor,duration) {
+                            self.project.tracks[self.selected].start=time(self.cursor);self.detail_center=self.cursor;
+                        } else {self.message(Err("Choose a cursor time between the neighboring track starts.".into()));}
+                    }
+                });
+            }
+            ui.horizontal_wrapped(|ui| {
+                let label = ui.label("Cursor");
+                let response = ui
+                    .add(egui::TextEdit::singleline(&mut self.cursor_text).desired_width(105.0))
+                    .labelled_by(label.id);
+                let go = ui
+                    .button("Seek")
+                    .on_hover_text(
+                        "Enter m:ss.sss, then Seek. Alt+Left/Right moves the cursor by 10 ms.",
+                    )
+                    .clicked()
+                    || (response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
+                if go {
+                    match parse_time(&self.cursor_text) {
+                        Ok(s) if s <= self.audio.as_ref().unwrap().duration() => {
+                            self.stop();
+                            self.cursor = s;
+                            self.detail_center = s;
+                        }
+                        _ => self.message(Err(
+                            "Enter a cursor time inside this recording, for example 5:34.690."
+                                .into(),
+                        )),
                     }
                 }
-                if ui.button("Stop").clicked() {
+                if !go && !response.has_focus() {
+                    self.cursor_text = time(self.cursor);
+                }
+                if ui.button("Play 10 seconds").clicked()
+                    && let Err(e) = self.play(self.cursor, 10.0)
+                {
+                    self.message(Err(e));
+                }
+                if ui.button("Stop playback").clicked() {
                     self.stop();
                 }
-                ui.monospace(time(self.cursor));
-                ui.label("Click waveform to seek");
+                ui.label("Alt+arrows: seek · Alt+Shift+arrows: move cut");
             });
-        });
-        ui.add_space(6.0);
-        ui.horizontal_wrapped(|ui| {
-            ui.label("Leading silence");
-            ui.add(egui::TextEdit::singleline(&mut self.project.offset).desired_width(85.0));
-            ui.label("Side end");
-            ui.add(egui::TextEdit::singleline(&mut self.project.end).desired_width(85.0));
-            ui.checkbox(&mut self.quiet_snap, "Find nearby quiet (±8s)");
-            if ui
-                .add_enabled(self.audio.is_some(), egui::Button::new("Suggest cuts"))
-                .clicked()
-            {
-                let r = self.suggest();
-                self.message(r);
-            }
+        }
+        egui::CollapsingHeader::new("Side trims and suggested starts").show(ui,|ui| {
+            ui.horizontal_wrapped(|ui| {
+                let label=ui.label("First track / trim start");
+                ui.add(egui::TextEdit::singleline(&mut self.project.offset).desired_width(100.0)).labelled_by(label.id);
+                let label=ui.label("Side end");
+                ui.add(egui::TextEdit::singleline(&mut self.project.end).desired_width(100.0)).labelled_by(label.id);
+                ui.checkbox(&mut self.quiet_snap,"Find nearby quiet (±8s)");
+                if ui.add_enabled(self.audio.is_some(),egui::Button::new("Suggest cuts…")).clicked() {
+                    let existing=self.project.tracks.iter().any(|t|t.side==self.project.side && !t.start.is_empty());
+                    if !existing || rfd::MessageDialog::new().set_title("Replace suggested track starts?")
+                        .set_description("Replace all start times on the selected side using reference durations? Titles and the other side stay unchanged. Undo can restore these starts.")
+                        .set_buttons(rfd::MessageButtons::OkCancel).show()==rfd::MessageDialogResult::Ok {
+                        let result=self.suggest();self.message(result);self.select_track(review::first_track(&self.project));
+                    }
+                }
+            });
         });
         ui.separator();
-        ui.label("Track starts · editable m:ss.sss · select a row to audition its cut");
+        ui.label("Select a track to review its cut. Reference duration may be unknown; start is the position in this WAV.");
         let mut remove = None;
-        let title_width = (ui.available_width() - 400.0).clamp(140.0, 500.0);
-        egui::ScrollArea::vertical()
-            .id_salt("tracks")
-            .max_height((ui.available_height() - 105.0).max(120.0))
-            .show(ui, |ui| {
-                egui::Grid::new("track_table")
-                    .striped(true)
-                    .num_columns(6)
-                    .spacing([10.0, 10.0])
-                    .show(ui, |ui| {
-                        ui.label("Track");
-                        ui.label("Side");
-                        ui.label("Title");
-                        ui.label("Duration (s)");
-                        ui.label("Start");
-                        ui.label("");
-                        ui.end_row();
-                        for (i, t) in self.project.tracks.iter_mut().enumerate() {
-                            if ui
-                                .selectable_label(self.selected == i, format!("{:02}", i + 1))
-                                .clicked()
-                            {
-                                self.selected = i;
-                            }
-                            egui::ComboBox::from_id_salt(("side", i))
-                                .selected_text(&t.side)
-                                .width(40.0)
-                                .show_ui(ui, |ui| {
-                                    for side in ["A", "B", "?"] {
-                                        ui.selectable_value(&mut t.side, side.into(), side);
-                                    }
-                                });
-                            ui.add_sized(
-                                [title_width, 28.0],
-                                egui::TextEdit::singleline(&mut t.title),
-                            );
-                            let mut seconds = t.length_ms.unwrap_or(0) as f64 / 1000.0;
-                            if ui
-                                .add(
-                                    egui::DragValue::new(&mut seconds)
-                                        .range(0.0..=7200.0)
-                                        .speed(0.1)
-                                        .max_decimals(3),
-                                )
-                                .changed()
-                            {
-                                t.length_ms = if seconds > 0.0 {
-                                    Some((seconds * 1000.0).round() as u64)
-                                } else {
-                                    None
-                                };
-                            }
-                            ui.add_sized([105.0, 28.0], egui::TextEdit::singleline(&mut t.start));
-                            if ui.small_button("Remove").clicked() {
-                                remove = Some(i);
-                            }
+        let mut choose = None;
+        let title_width = (ui.available_width() - 430.0).clamp(120.0, 500.0);
+        egui::ScrollArea::vertical().id_salt(("tracks",&self.project.side,self.all_tracks))
+            .max_height(180.0).show(ui,|ui| {
+                egui::Grid::new("track_table").striped(true).num_columns(6).spacing([8.0,6.0]).show(ui,|ui| {
+                    for title in ["Track","Side","Title","Reference (s)","Start",""] {ui.label(title);}ui.end_row();
+                    for (i,t) in self.project.tracks.iter_mut().enumerate() {
+                        if !self.all_tracks && t.side!=self.project.side {continue;}
+                            let selected=ui.selectable_label(self.selected==i,format!("{:02}",i+1));
+                            if selected.clicked(){choose=Some(i);}
+                            if self.reveal_selected && self.selected==i {selected.scroll_to_me(Some(egui::Align::Center));}
+                            let response=egui::ComboBox::from_id_salt(("side",i)).selected_text(&t.side).width(40.0).show_ui(ui,|ui| {
+                                for side in ["A","B","?"]{ui.selectable_value(&mut t.side,side.into(),side);}
+                            }).response;
+                            response.widget_info(||egui::WidgetInfo::labeled(egui::WidgetType::ComboBox,ui.is_enabled(),format!("Track {:02} side",i+1)));
+                            let response=ui.add_sized([title_width,28.0],egui::TextEdit::singleline(&mut t.title).id_salt(("title",i)));
+                            name_edit(&response,&t.title,format!("Track {:02} title",i+1));
+                            let mut seconds=t.length_ms.unwrap_or(0) as f64/1000.0;
+                            let response=ui.add(egui::DragValue::new(&mut seconds).range(0.0..=7200.0).speed(0.1).max_decimals(3)
+                                .custom_formatter(|v,_|if v==0.0 {"Unknown".into()}else{format!("{v:.3}")}));
+                            response.widget_info(||egui::WidgetInfo::labeled(egui::WidgetType::DragValue,ui.is_enabled(),format!("Track {:02} reference duration in seconds; zero means unknown",i+1)));
+                            if response.changed(){t.length_ms=if seconds>0.0{Some((seconds*1000.0).round() as u64)}else{None};}
+                            let response=ui.add_sized([105.0,28.0],egui::TextEdit::singleline(&mut t.start).id_salt(("start",i)));
+                            name_edit(&response,&t.start,format!("Track {:02} start in recording, minutes seconds milliseconds",i+1));
+                            if response.changed() && i==self.selected && let Ok(start)=parse_time(&t.start){self.detail_center=start;}
+                            if ui.small_button("Remove").on_hover_text("Remove this track. Undo restores the row and its timing.").clicked(){remove=Some(i);}
                             ui.end_row();
-                        }
-                    });
+                    }
+                });
             });
+        self.reveal_selected = false;
         if let Some(i) = remove {
             self.project.tracks.remove(i);
-            self.selected = self
-                .selected
-                .min(self.project.tracks.len().saturating_sub(1));
+            if self.selected > i {
+                self.selected -= 1;
+            }
+            self.ensure_selection();
+        }
+        if let Some(i) = choose {
+            if self.project.tracks[i].side != self.project.side {
+                self.project.side = self.project.tracks[i].side.clone();
+            }
+            self.select_track(i);
         }
         ui.horizontal_wrapped(|ui| {
             if ui.button("Add track").clicked() {
@@ -590,63 +927,40 @@ impl PureDub {
                     start: time(self.cursor),
                     ..Default::default()
                 });
-                self.selected = self.project.tracks.len() - 1;
+                self.select_track(self.project.tracks.len() - 1);
             }
-            let selected = self.project.tracks.get(self.selected).cloned();
-            ui.add_enabled_ui(
-                self.audio.is_some()
-                    && selected
-                        .as_ref()
-                        .is_some_and(|t| t.side == self.project.side),
-                |ui| {
-                    if ui.button("Set start at cursor").clicked()
-                        && let Some(t) = self.project.tracks.get_mut(self.selected)
-                    {
-                        t.start = time(self.cursor);
-                    }
-                    if ui.button("Listen across cut").clicked() {
-                        let r = (|| {
-                            let start = parse_time(&selected.as_ref().unwrap().start)?;
-                            self.play((start - 3.0).max(0.0), 6.0)
-                        })();
-                        if let Err(e) = r {
-                            self.message(Err(e));
-                        }
-                    }
-                },
-            );
+            ui.label("Edits are reversible with Undo / Redo.");
         });
         ui.separator();
-        ui.horizontal_wrapped(|ui| {
-            if ui
-                .add_enabled(
-                    self.audio.is_some(),
-                    egui::Button::new(RichText::new("Export side as FLAC…").color(CYAN)),
-                )
-                .clicked()
-                && let Some(parent) = rfd::FileDialog::new()
-                    .set_title("Choose parent folder; PureDub creates a new album/side folder")
-                    .pick_folder()
-            {
-                let a = self.audio.as_ref().unwrap().clone();
-                let p = self.project.clone();
-                let tx = self.tx.clone();
-                self.busy = true;
-                self.error = false;
-                self.stop();
-                self.status = "Encoding tagged FLAC tracks… Keep PureDub open.".into();
-                std::thread::spawn(move || {
-                    let _ = tx.send(Event::Export(audio::export(&p, &a, &parent)));
-                });
-            }
-            ui.small("No fades, resampling or normalization. Original PCM samples preserved.");
-        });
+        if ui
+            .add_enabled(
+                self.audio.is_some(),
+                egui::Button::new(RichText::new("Export side as FLAC…").color(CYAN)),
+            )
+            .clicked()
+            && let Some(parent) = rfd::FileDialog::new()
+                .set_title("Choose parent folder; PureDub creates a new album/side folder")
+                .pick_folder()
+        {
+            let a = self.audio.as_ref().unwrap().clone();
+            let p = self.project.clone();
+            let tx = self.tx.clone();
+            self.busy = true;
+            self.error = false;
+            self.stop();
+            self.status = "Encoding and verifying FLAC tracks… Keep PureDub open.".into();
+            std::thread::spawn(move || {
+                let _ = tx.send(Event::Export(audio::export(&p, &a, &parent)));
+            });
+        }
+        ui.small("No fades, resampling or normalization. Original PCM samples preserved.");
     }
 }
 
 impl eframe::App for PureDub {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
         self.events();
+        self.history.observe(&self.project, None);
         if let Some(path) = self.capture.poll() {
             if self.confirm_leave() {
                 self.import(path, None);
@@ -679,7 +993,11 @@ impl eframe::App for PureDub {
                 self.cursor = (self.playback_start + started.elapsed().as_secs_f64())
                     .min(self.audio.as_ref().map_or(0.0, |a| a.duration()));
             } else {
-                self.started = None;
+                if self.loop_cut {
+                    self.audition_cut();
+                } else {
+                    self.started = None;
+                }
             }
         }
         ctx.request_repaint_after(Duration::from_millis(80));
@@ -730,33 +1048,105 @@ impl eframe::App for PureDub {
                 if self.busy {
                     ui.spinner();
                 }
-                ui.label(RichText::new(&self.status).color(if self.error {
-                    Color32::from_rgb(255, 150, 140)
+                let status = if self.show_capture && !self.busy {
+                    "Level setup · adjust your physical controls; audio stays on this PC."
                 } else {
-                    CYAN
-                }));
+                    &self.status
+                };
+                ui.label(
+                    RichText::new(status).color(if self.error && !self.show_capture {
+                        Color32::from_rgb(255, 150, 140)
+                    } else {
+                        CYAN
+                    }),
+                );
             });
             ui.add_space(5.0);
         });
-        egui::SidePanel::left("release")
-            .default_width(280.0)
-            .min_width(240.0)
-            .max_width(360.0)
-            .show(ctx, |ui| {
-                ui.add_enabled_ui(!self.busy && !self.capture.capturing(), |ui| {
-                    egui::ScrollArea::vertical().show(ui, |ui| self.release_panel(ui));
+        if !self.show_capture {
+            egui::SidePanel::left("release")
+                .default_width(280.0)
+                .min_width(240.0)
+                .max_width(360.0)
+                .show(ctx, |ui| {
+                    ui.add_enabled_ui(!self.busy && !self.capture.capturing(), |ui| {
+                        egui::ScrollArea::vertical().show(ui, |ui| self.release_panel(ui));
+                    });
                 });
-            });
+        }
         egui::CentralPanel::default().show(ctx, |ui| {
             ui.add_enabled_ui(!self.busy, |ui| {
                 if self.show_capture {
                     self.capture.ui(ui);
                 } else {
-                    self.workbench(ui);
+                    egui::ScrollArea::vertical()
+                        .id_salt("editor_scroll")
+                        .show(ui, |ui| self.workbench(ui));
                 }
             });
         });
+        if !self.busy && !self.capture.capturing() && !self.show_capture {
+            // Text editors keep their native editing shortcuts; project-level
+            // Undo/Redo is always available through the named toolbar buttons.
+            if !ctx.output(|o| o.ime.is_some()) {
+                let undo = ctx.input_mut(|i| {
+                    i.consume_shortcut(&egui::KeyboardShortcut::new(
+                        egui::Modifiers::COMMAND,
+                        egui::Key::Z,
+                    ))
+                });
+                let redo = ctx.input_mut(|i| {
+                    i.consume_shortcut(&egui::KeyboardShortcut::new(
+                        egui::Modifiers::COMMAND | egui::Modifiers::SHIFT,
+                        egui::Key::Z,
+                    ))
+                });
+                if undo {
+                    self.history.undo(&mut self.project);
+                    self.ensure_selection();
+                    self.select_track(self.selected);
+                }
+                if redo {
+                    self.history.redo(&mut self.project);
+                    self.ensure_selection();
+                    self.select_track(self.selected);
+                }
+            }
+            for (key, delta) in [(egui::Key::ArrowLeft, -0.01), (egui::Key::ArrowRight, 0.01)] {
+                if ctx.input_mut(|i| {
+                    i.consume_shortcut(&egui::KeyboardShortcut::new(
+                        egui::Modifiers::ALT | egui::Modifiers::SHIFT,
+                        key,
+                    ))
+                }) {
+                    self.adjust_cut(delta);
+                } else if ctx.input_mut(|i| {
+                    i.consume_shortcut(&egui::KeyboardShortcut::new(egui::Modifiers::ALT, key))
+                }) && let Some(audio) = &self.audio
+                {
+                    let cursor = (self.cursor + delta).clamp(0.0, audio.duration());
+                    self.stop();
+                    self.cursor = cursor;
+                    self.cursor_text = time(cursor);
+                    self.detail_center = cursor;
+                }
+            }
+        }
+        let text_field = if ctx.output(|o| o.ime.is_some()) {
+            ctx.memory(|m| m.focused())
+        } else {
+            None
+        };
+        self.history.observe(&self.project, text_field);
     }
+}
+
+fn name_edit(response: &egui::Response, value: &str, label: String) {
+    response.widget_info(|| {
+        let mut info = egui::WidgetInfo::text_edit(response.enabled(), value, value, "");
+        info.label = Some(label.clone());
+        info
+    });
 }
 
 // Prepare the replacement completely before changing the visible session.
@@ -904,6 +1294,17 @@ mod session_tests {
             icon: None,
             capture: capture::Setup::default(),
             show_capture: false,
+            history: history::History::default(),
+            all_tracks: false,
+            reveal_selected: true,
+            detail_center: 0.0,
+            detail_span: 8.0,
+            detail_range: None,
+            detail_generation: 0,
+            detail_peaks: None,
+            detail_loading: false,
+            cursor_text: time(0.0),
+            loop_cut: false,
         };
         let original_audio = app.audio.clone().unwrap();
         app.tx
@@ -936,7 +1337,7 @@ mod session_tests {
         app.events();
         assert!(!app.has_unsaved_changes());
         assert_eq!(app.project.to_json(), current.to_json());
-        assert_eq!(app.cursor, 0.0);
+        assert_eq!(app.cursor, 0.1);
         app.tx
             .send(Event::Audio(Box::new(load_side(&source, current, false))))
             .unwrap();
