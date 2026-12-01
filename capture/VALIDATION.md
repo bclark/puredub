@@ -165,3 +165,37 @@ format filtering, absent durations, forced unknown CD sides, empty search
 messages and preservation of the cassette year. Seven tests, formatting, Clippy
 with warnings denied, and Windows compilation pass. Network failures and the
 replacement-confirmation dialog were not exercised anew.
+
+## Five-screen desktop workflow — December 1, 2026
+
+Identify, Set levels, Choose output, Record, and Review & save now have separate
+screens, a numbered step bar and persistent Back/Continue controls. Identify owns
+cassette/vinyl lookup, CD reference fallback and manual tracks. Vinyl lookup
+accepts generic and sized vinyl formats. Existing WAVs skip capture steps;
+opened projects enter Review. Continue from levels requires an accepted check;
+Record requires accepted levels and a destination, and sample/take activity
+locks navigation. Returning through screens preserves metadata and output choices.
+Output settings are session state and must be chosen again after reopening.
+
+Choose output offers lossless FLAC or MP3 at 192/256/320 kbps and a destination.
+MP3 accepts 32/44.1/48 kHz WAVs, streams 8192 frames per chunk, converts 24-bit PCM
+to 16-bit for LAME, flushes each independent track, writes its delay/padding
+header and ID3 metadata, then decodes to check channels/rate/duration. This is
+lossy structural validation, not PCM equality. FLAC continues to use core's
+sample-by-sample verification. Successful exports include a project copy;
+MP3 also includes an output-settings manifest. Sources and existing exports are
+protected; incomplete output is retained with its location in the error.
+
+Native checks covered fresh Identify, Set levels with disabled Continue before
+acceptance, FLAC/MP3 output controls, and an opened synthetic project in Review
+with levels/recording marked skipped and export disabled until a destination
+is chosen. The retained waveform, audition, timing and save controls were
+visible. No real capture or real album export was started. Record's ready,
+pending and active paths were checked in source and existing readiness tests;
+new hardware capture and full keyboard/screen-reader audits remain unperformed.
+
+Nine tests pass, including import/capture routing, navigation guards, output
+choice preservation, vinyl/CD media filtering, and streamed mono 16-bit/stereo
+24-bit MP3 export with tag inspection, decode validation and overwrite refusal.
+Formatting and Clippy with warnings denied pass. Windows preview compilation
+succeeds. Dependency notices and encoder license texts are included in the repo.

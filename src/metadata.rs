@@ -7,6 +7,7 @@ use std::sync::OnceLock;
 pub enum Format {
     Cassette,
     Cd,
+    Vinyl,
 }
 
 impl Format {
@@ -14,6 +15,7 @@ impl Format {
         match self {
             Self::Cassette => "Cassette",
             Self::Cd => "CD",
+            Self::Vinyl => "Vinyl",
         }
     }
 }
@@ -68,7 +70,11 @@ pub fn load(id: &str, format: Format) -> Result<(String, Vec<Medium>), String> {
 fn convert_media(media: Vec<release_metadata::Medium>, format: Format) -> Vec<Medium> {
     media
         .into_iter()
-        .filter(|m| m.format.as_deref() == Some(format.name()))
+        .filter(|m| {
+            m.format.as_deref().is_some_and(|name| {
+                name == format.name() || (format == Format::Vinyl && name.ends_with(" Vinyl"))
+            })
+        })
         .map(|m| {
             let inferred_sides = format == Format::Cd
                 || m.tracks
@@ -86,7 +92,7 @@ fn convert_media(media: Vec<release_metadata::Medium>, format: Format) -> Vec<Me
                         title: t.title,
                         side: t
                             .side
-                            .filter(|_| format == Format::Cassette)
+                            .filter(|_| format != Format::Cd)
                             .filter(|s| s == "A" || s == "B")
                             .unwrap_or_else(|| "?".into()),
                         length_ms: t.length_ms,
@@ -141,5 +147,8 @@ mod tests {
         assert_eq!(cassette.len(), 1);
         assert_eq!(cassette[0].tracks[0].side, "A");
         assert_eq!(cassette[0].tracks[1].side, "?");
+        let vinyl = convert_media(vec![medium("12\" Vinyl"), medium("CD")], Format::Vinyl);
+        assert_eq!(vinyl.len(), 1);
+        assert_eq!(vinyl[0].tracks[0].side, "A");
     }
 }
