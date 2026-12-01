@@ -26,21 +26,22 @@ Open **Set levels**, find your audio inputs, select the interface's ASIO driver 
 
 Capture a fresh **10-second sample** whenever needed and listen through headphones to avoid feedback. Monitoring does not route the input to speakers. Locking requires at least ten seconds of stereo signal without clipping or peaks above −1 dBFS; the recommended target can be overridden by your decision. **Lock in these levels** records your check, not the physical knob positions. No hardware setting is changed. If clipping appears after locking, setup unlocks for another check. The app continues to flag clipping during a take without interrupting it.
 
-Once locked, continue to **Choose output**, then **Record**. Stop and rewind the tape or cue the record. Choose a new WAV filename with **Start side recording**; wait for **Recording — start playback now** before starting playback. **Stop and open recording** finalizes the WAV and opens Review & save, with the normal unsaved-project prompt. A take stops automatically after two hours, below the standard RIFF WAV size limit. Existing files are protected. The adjacent `.levels.json` stores the pre-recording level check. It does not certify the levels of the entire take.
+Once locked, continue to **Choose output**, then **Record**. Stop and rewind the tape or cue the record. Choose a new WAV filename with **Start side recording**; wait for **Recording — start playback now** before starting playback. **Stop and open recording** finalizes the WAV and opens Review tracks, with the normal unsaved-project prompt. A take stops automatically after two hours, below the standard RIFF WAV size limit. Existing files are protected. The adjacent `.levels.json` stores the pre-recording level check. It does not certify the levels of the entire take.
 
 The helper and NAudio 1.10.0 .NET Framework assembly are embedded in the executable and extracted into a unique local temporary directory. It uses Windows PowerShell 5.1 and .NET Framework included with Windows; no PowerShell 7 installation is needed. It does not download or install software at runtime. Test samples remain there for this session; side recordings go to your chosen destination. Disconnects and buffer overruns stop capture with an error and finalize the partial WAV; disk errors retain any partial file and attempt to finalize its header. Do not unplug the interface or change driver settings while recording. Capture is local; no audio is uploaded. NAudio 1.10.0's Microsoft Public License is in `capture/vendor/NAudio-LICENSE.txt`.
 
 Developers can run `pwsh -File scripts/check-capture.ps1` for the optional real-interface check. The test runner uses PowerShell 7; the app helper uses built-in Windows PowerShell. It captures a 10-second sample and a short take into a fresh temporary directory and checks stereo format, finalization and overwrite protection. See [capture/VALIDATION.md](capture/VALIDATION.md) for the checked scope.
 
-## Five-screen workflow
+## Six-screen workflow
 
 1. **Identify** — Choose cassette/vinyl and a new recording or existing WAV. Enter album details, search for the edition, or use a CD reference. Confirm the track list and assign A/B from the sleeve in Track list & sides. Unknown labels remain `?`.
 2. **Set levels** — Connect the input, check loud passages, listen to repeatable samples, and accept the levels. Continue requires a valid level lock.
 3. **Choose output** — Pick FLAC or MP3, MP3 quality (192/256/320 kbps), and a destination. MP3 accepts 32/44.1/48 kHz source WAVs; 24-bit input is converted to 16-bit before lossy encoding. No automatic gain, noise reduction or normalization is applied.
-4. **Record** — Follow the rewind/cue checklist, start a new WAV, then press Play only when the recording message appears. Navigation is locked during a sample or take. Stop finalizes the WAV and opens Review & save.
-5. **Review & save** — Suggest cuts under Advanced when reference durations are available, then audition each boundary. Check titles, side assignments and leading/trailing trims. Save a project copy or export, validate and save the tracks. A successful export includes a project copy; existing exports are protected.
+4. **Record** — Follow the rewind/cue checklist, start a new WAV, then press Play only when the recording message appears. Navigation is locked during a sample or take. Stop finalizes the WAV and opens Review tracks.
+5. **Review tracks** — Suggest cuts under Advanced when reference durations are available, then audition each boundary. Check titles, side assignments and leading/trailing trims. Continue using the fixed button at the bottom.
+6. **Validate & save** — Check cut readiness, output format and destination. Save a project copy or export, validate and save the tracks. A successful export includes a project copy; existing exports are protected. Back returns to track review without losing edits.
 
-The numbered step bar and Back/Continue preserve work. Existing WAVs skip levels and recording; opened projects go directly to Review & save. Output settings can be changed before export. Settings persist while moving between screens in the current session; reopening a project requires choosing the destination and output again.
+The numbered step bar and Back/Continue preserve work. Existing WAVs skip levels and recording; opened projects go directly to Review tracks. Output settings can be changed before export. Settings persist while moving between screens in the current session; reopening a project requires choosing the destination and output again.
 
 Changing A/B changes which track rows are exported, **not** which WAV is loaded. The imported source filename is always shown. Keep original WAVs at their saved paths. Saving a project requires a new filename; existing project files and export folders are protected against overwriting.
 
@@ -49,7 +50,7 @@ CD results are labeled as references: titles, order, bonus tracks and lengths
 may differ from your cassette. Select a CD edition and use its medium to import
 titles and available reference durations. Missing lengths stay Unknown; starts
 stay unset, and all CD tracks have side `?`. In **Identify > Track list & sides**
-(or **Review & save > Advanced > Edit track details**),
+(or **Review tracks > Advanced > Edit track details**),
 All album tracks is enabled for this import: assign A/B from the cassette sleeve
 and check the order before suggesting cuts. Existing cassette years are retained
 when loading a CD reference. Replacing an existing track list still requires

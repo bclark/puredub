@@ -863,7 +863,7 @@ impl PureDub {
                 } else {
                     (ui.available_width() - left_width - 26.0).max(200.0)
                 };
-                let review_height = (ui.ctx().content_rect().height() - 540.0).clamp(260.0, 360.0);
+                let review_height = (ui.clip_rect().height() - 200.0).clamp(260.0, 500.0);
                 let list_height = if stacked { 170.0 } else { review_height };
                 ui.with_layout(if stacked {egui::Layout::top_down(egui::Align::Min)}else{egui::Layout::left_to_right(egui::Align::Min)},|ui| {
                     ui.allocate_ui_with_layout(Vec2::new(left_width,list_height),egui::Layout::top_down(egui::Align::Min),|ui| {
@@ -937,7 +937,6 @@ impl PureDub {
             advanced_key,
             "Alt+A focuses Advanced. Tab between controls; Space opens sections.",
         );
-        self.export_controls(ui);
     }
 
     fn fine_adjustment(&mut self, ui: &mut egui::Ui) {
@@ -1256,7 +1255,7 @@ impl PureDub {
             Step::Record => {
                 !self.existing_audio && self.capture.ready() && self.output_parent.is_some()
             }
-            Step::Review => self.audio.is_some(),
+            Step::Review | Step::Save => self.audio.is_some(),
         }
     }
     fn can_advance(&self) -> bool {
@@ -1414,8 +1413,35 @@ impl PureDub {
         });
     }
     fn export_controls(&mut self, ui: &mut egui::Ui) {
-        ui.separator();
         ui.heading("Validate & save");
+        ui.label(format!("{} — {}", self.project.artist, self.project.album));
+        let cuts = self
+            .audio
+            .as_ref()
+            .map(|audio| audio::regions(&self.project, audio));
+        let cuts_valid = matches!(&cuts, Some(Ok(_)));
+        match &cuts {
+            Some(Ok(spans)) => {
+                ui.colored_label(
+                    CYAN,
+                    format!(
+                        "Track ranges ready · {} tracks on Side {}",
+                        spans.len(),
+                        self.project.side
+                    ),
+                );
+            }
+            Some(Err(error)) => {
+                ui.colored_label(AMBER, format!("Review needed: {error}"));
+            }
+            None => {
+                ui.label("Open a recording before exporting.");
+            }
+        }
+        if ui.button("Return to track review").clicked() {
+            self.go_to(Step::Review);
+        }
+        ui.add_space(12.0);
         ui.label(format!(
             "Output: {}{}",
             self.output_format.name(),
@@ -1427,6 +1453,9 @@ impl PureDub {
         ));
         if ui.button("Change output settings").clicked() {
             self.go_to(Step::Output);
+        }
+        if let Some(parent) = &self.output_parent {
+            ui.label(format!("Destination: {}", parent.display()));
         }
         if ui.button("Save project copy…").clicked() {
             self.save_project();
@@ -1473,7 +1502,7 @@ impl PureDub {
             });
         if ui
             .add_enabled(
-                self.audio.is_some() && self.output_parent.is_some(),
+                cuts_valid && self.output_parent.is_some(),
                 egui::Button::new(RichText::new("Export, validate & save tracks").color(CYAN)),
             )
             .clicked()
@@ -1678,6 +1707,7 @@ impl eframe::App for PureDub {
                         .show(ui, |ui| match self.step {
                             Step::Output => self.output_screen(ui),
                             Step::Review => self.workbench(ui),
+                            Step::Save => self.export_controls(ui),
                             _ => {}
                         });
                 }

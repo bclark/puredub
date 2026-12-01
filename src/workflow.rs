@@ -5,14 +5,16 @@ pub enum Step {
     Output,
     Record,
     Review,
+    Save,
 }
 impl Step {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Identify,
         Self::Levels,
         Self::Output,
         Self::Record,
         Self::Review,
+        Self::Save,
     ];
     pub fn label(self) -> &'static str {
         match self {
@@ -20,7 +22,8 @@ impl Step {
             Self::Levels => "2. Set levels",
             Self::Output => "3. Choose output",
             Self::Record => "4. Record",
-            Self::Review => "5. Review & save",
+            Self::Review => "5. Review tracks",
+            Self::Save => "6. Validate & save",
         }
     }
     pub fn next(self, existing: bool) -> Option<Self> {
@@ -28,7 +31,8 @@ impl Step {
             Self::Identify => Some(if existing { Self::Output } else { Self::Levels }),
             Self::Levels => Some(Self::Output),
             Self::Output => Some(if existing { Self::Review } else { Self::Record }),
-            Self::Record | Self::Review => None,
+            Self::Review => Some(Self::Save),
+            Self::Record | Self::Save => None,
         }
     }
     pub fn back(self, existing: bool) -> Option<Self> {
@@ -42,6 +46,7 @@ impl Step {
             }),
             Self::Record => Some(Self::Output),
             Self::Review => Some(if existing { Self::Output } else { Self::Record }),
+            Self::Save => Some(Self::Review),
         }
     }
 }
@@ -56,5 +61,10 @@ mod tests {
         assert_eq!(Step::Identify.next(false), Some(Step::Levels));
         assert_eq!(Step::Levels.next(false), Some(Step::Output));
         assert_eq!(Step::Output.next(false), Some(Step::Record));
+        assert_eq!(Step::Review.next(true), Some(Step::Save));
+        assert_eq!(Step::Review.next(false), Some(Step::Save));
+        assert_eq!(Step::Save.back(true), Some(Step::Review));
+        assert_eq!(Step::Save.back(false), Some(Step::Review));
+        assert_eq!(Step::Save.next(false), None);
     }
 }

@@ -222,3 +222,25 @@ placement was checked in source; live provider import was not repeated.
 Nine existing tests, formatting, Clippy with warnings denied, and Windows
 compilation pass. The final preview was also opened with the saved Side B
 project so Bryan can try the populated Identify layout.
+
+## Separate final validation and saving — December 1, 2026
+
+The workflow now has six screens. Step 5 is Review tracks; its waveform,
+audition, timing and Advanced controls remain there. Export/save content moves
+to Step 6, Validate & save, reached through a fixed Continue action. The final
+screen checks cut ranges, displays the selected output/destination and retains
+project saving and verified export. Invalid or missing cut ranges disable
+export and give a path back to Review. Back from Save returns to Review while
+preserving edits and output choices.
+
+Native checks with the synthetic two-track fixture confirmed that the primary
+Review controls and Continue action were visible without scrolling to an
+export panel. The separate final screen showed cut readiness, source/output
+summary, save controls, and a disabled export when no destination was selected.
+A small height adjustment then reserved more room below the Review panes.
+The saved real Side B project was opened in the final build for Bryan to try.
+No project files were saved, exports written, or hardware recordings started.
+Nine tests, formatting, Clippy with warnings denied, and Windows builds pass;
+route assertions now cover Review to Save and Save back to Review for both
+new recordings and imported WAVs. Small-window/expanded-Advanced layouts can
+still need scrolling; save controls no longer contribute to Review height.
