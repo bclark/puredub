@@ -88,3 +88,29 @@ Checked in a separate Windows preview with the saved Side B project:
 - Six existing tests and Clippy pass; the separate Windows preview compiles.
   Recording and export processing are unchanged. Smaller-window and full NVDA
   testing remain outside this pass.
+
+## Application hierarchy and disclosure follow-up
+
+The subsequent presentation-only pass consolidates file operations under Project,
+keeps Review/Record and Undo/Redo visible, groups fine timing into labeled sections,
+and shows side/track-count/source-format values in an export summary. Record
+retains live meters, actionable warnings, reset, sample and lock guidance up front;
+Input details holds connection/configuration and live/held/clipped measurements.
+Sample listening and stopping appear when usable. During a take, its Stop action
+and warnings lead while unavailable setup/sample controls are hidden.
+
+Validation used a clearly labeled one-second synthetic stereo 24-bit/48 kHz WAV
+and two-segment project in a separate native preview. The source recordings and
+original unsaved session were preserved. The native tree/screens verified the
+default Review hierarchy, export summary, all three Project menu actions, Record
+entry and the expanded Input details configuration grid. No real capture or
+export was started in this pass; connected/locked/recording paths were checked
+against their retained source handlers and existing tests, not exercised anew.
+
+A before/after source audit found no removed literal button/checkbox actions and
+identical counts for existing import/save/confirmation/suggestion/nudge/audition/
+playback/stop/command callbacks. The project/session processing prefix and capture
+state/protocol/lock logic before their UI methods are byte-for-byte unchanged.
+No state fields, history behavior, keyboard bindings or project formats changed.
+Six tests, formatting, Clippy with warnings denied and Windows compilation pass.
+Full screen-reader and small-window visual validation remain unexercised.

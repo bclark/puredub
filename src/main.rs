@@ -330,6 +330,7 @@ impl PureDub {
         Ok("Suggested starts are ready. Listen across each cut before exporting; the last track ends at Side end.".into())
     }
     fn files(&mut self, ui: &mut egui::Ui) {
+        ui.menu_button("Project", |ui| self.project_files(ui));
         if ui
             .add_enabled(self.history.can_undo(), egui::Button::new("Undo"))
             .on_hover_text("Undo the last project edit (Ctrl+Z outside a text field).")
@@ -348,12 +349,15 @@ impl PureDub {
             self.ensure_selection();
             self.select_track(self.selected);
         }
+    }
+    fn project_files(&mut self, ui: &mut egui::Ui) {
         if ui.button("Import side WAV…").clicked()
             && let Some(p) = rfd::FileDialog::new()
                 .add_filter("PCM WAV", &["wav"])
                 .pick_file()
             && self.confirm_leave()
         {
+            ui.close();
             self.import(p, None);
         }
         if ui.button("Open project…").clicked()
@@ -361,6 +365,7 @@ impl PureDub {
                 .add_filter("PureDub JSON", &["json"])
                 .pick_file()
         {
+            ui.close();
             let r = (|| {
                 let p = Project::from_json(&std::fs::read(p).map_err(|e| e.to_string())?)?;
                 Ok(p)
@@ -376,6 +381,7 @@ impl PureDub {
             }
         }
         if ui.button("Save project copy…").clicked() {
+            ui.close();
             self.save_project();
         }
     }
@@ -728,7 +734,7 @@ impl PureDub {
         if self.audio.is_none() {
             ui.add_space(16.0);
             ui.heading("Open a side recording to review its tracks");
-            ui.label("Use Import side WAV or Open project above, or Set recording levels to capture a tape.");
+            ui.label("Use Project → Import side WAV or Open project, or Record to capture a tape.");
         } else {
             let name = std::path::Path::new(&self.project.source)
                 .file_name()
@@ -751,11 +757,12 @@ impl PureDub {
             } else {
                 let left_width = (ui.available_width() * 0.26).clamp(210.0, 300.0);
                 let right_width = (ui.available_width() - left_width - 26.0).max(200.0);
+                let review_height = (ui.ctx().content_rect().height() - 540.0).clamp(260.0, 360.0);
                 ui.horizontal_top(|ui| {
-                    ui.allocate_ui_with_layout(Vec2::new(left_width,360.0),egui::Layout::top_down(egui::Align::Min),|ui| {
+                    ui.allocate_ui_with_layout(Vec2::new(left_width,review_height),egui::Layout::top_down(egui::Align::Min),|ui| {
                         ui.label(RichText::new(format!("Side {} · {} tracks",self.project.side,active.len())).strong());
                         let reveal=std::mem::take(&mut self.reveal_selected);
-                        egui::ScrollArea::vertical().id_salt(("review_track_list",&self.project.side)).max_height(330.0).show(ui,|ui| {
+                        egui::ScrollArea::vertical().id_salt(("review_track_list",&self.project.side)).max_height((review_height-30.0).max(200.0)).show(ui,|ui| {
                             for index in &active {
                                 let track=&self.project.tracks[*index];
                                 let title=format!("{:02}  {}",index+1,track.title);
@@ -765,9 +772,9 @@ impl PureDub {
                             }
                         });
                     });
-                    let (divider,_) = ui.allocate_exact_size(Vec2::new(1.0,360.0),egui::Sense::hover());
+                    let (divider,_) = ui.allocate_exact_size(Vec2::new(1.0,review_height),egui::Sense::hover());
                     ui.painter().line_segment([divider.left_top(),divider.left_bottom()],ui.visuals().widgets.noninteractive.bg_stroke);
-                    ui.allocate_ui_with_layout(Vec2::new(right_width,360.0),egui::Layout::top_down(egui::Align::Min),|ui| {
+                    ui.allocate_ui_with_layout(Vec2::new(right_width,review_height),egui::Layout::top_down(egui::Align::Min),|ui| {
                         let position=active.iter().position(|i|*i==self.selected).unwrap_or(0);
                         if let Some(track)=self.project.tracks.get(self.selected) {
                             ui.heading(format!("{:02} · {}",self.selected+1,track.title));
@@ -815,6 +822,7 @@ impl PureDub {
     }
 
     fn fine_adjustment(&mut self, ui: &mut egui::Ui) {
+        ui.label(RichText::new("Waveform view").strong());
         ui.horizontal_wrapped(|ui| {
             let selected = self
                 .project
@@ -840,8 +848,9 @@ impl PureDub {
                 self.detail_center = self.cursor;
             }
         });
+        ui.add_space(8.0);
+        ui.label(RichText::new("Cut start").strong());
         ui.horizontal_wrapped(|ui| {
-                    ui.label("Move cut");
                     for (label,delta) in [("−100 ms",-0.1),("−10 ms",-0.01),("+10 ms",0.01),("+100 ms",0.1)] {
                         if ui.button(label).on_hover_text("Moves the selected track start; Undo restores it. Alt+Shift+Left/Right moves by 10 ms.").clicked() {self.adjust_cut(delta);}
                     }
@@ -852,6 +861,8 @@ impl PureDub {
                         } else {self.message(Err("Choose a cursor time between the neighboring track starts.".into()));}
                     }
                 });
+        ui.add_space(8.0);
+        ui.label(RichText::new("Cursor playback").strong());
         ui.horizontal_wrapped(|ui| {
             let label = ui.label("Cursor");
             let response = ui
@@ -972,6 +983,35 @@ impl PureDub {
     }
     fn export_controls(&mut self, ui: &mut egui::Ui) {
         ui.separator();
+        ui.heading("Export");
+        egui::Grid::new("export_summary")
+            .num_columns(2)
+            .spacing([18.0, 6.0])
+            .show(ui, |ui| {
+                ui.label("Side");
+                ui.label(&self.project.side);
+                ui.end_row();
+                ui.label("Tracks");
+                ui.label(
+                    self.project
+                        .tracks
+                        .iter()
+                        .filter(|t| t.side == self.project.side)
+                        .count()
+                        .to_string(),
+                );
+                ui.end_row();
+                if let Some(audio) = &self.audio {
+                    ui.label("Source audio");
+                    ui.label(format!(
+                        "{}-bit · {} Hz · {} channels",
+                        audio.spec().bits_per_sample,
+                        audio.spec().sample_rate,
+                        audio.spec().channels
+                    ));
+                    ui.end_row();
+                }
+            });
         if ui
             .add_enabled(
                 self.audio.is_some(),
@@ -1052,18 +1092,15 @@ impl eframe::App for PureDub {
                     ui.label(RichText::new("Unsaved changes").color(AMBER));
                 }
                 ui.add_space(10.0);
-                ui.label("Faithful tape capture. Tracks made simple.");
+                ui.small("Faithful tape capture. Tracks made simple.");
             });
             ui.add_space(6.0);
-            ui.add_enabled_ui(!self.busy && !self.capture.capturing(), |ui| {
-                ui.horizontal_wrapped(|ui| self.files(ui));
-            });
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 let active = self.capture.capturing();
                 if ui
                     .add_enabled(
                         !self.busy && !active,
-                        egui::Button::selectable(!self.show_capture, "Edit / export"),
+                        egui::Button::selectable(!self.show_capture, "Review"),
                     )
                     .clicked()
                 {
@@ -1072,13 +1109,15 @@ impl eframe::App for PureDub {
                 if ui
                     .add_enabled(
                         !self.busy,
-                        egui::Button::selectable(self.show_capture, "Set recording levels"),
+                        egui::Button::selectable(self.show_capture, "Record"),
                     )
                     .clicked()
                 {
                     self.stop();
                     self.show_capture = true;
                 }
+                ui.add_space(12.0);
+                ui.add_enabled_ui(!self.busy && !self.capture.capturing(), |ui| self.files(ui));
             });
             ui.add_space(6.0);
         });

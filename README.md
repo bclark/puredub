@@ -22,7 +22,7 @@ Album artwork retrieval, fingerprinting, float-WAV/FLAC import, zoomable wavefor
 
 ## Recording level setup (Windows)
 
-Open **Set recording levels**, find your audio inputs, select the interface's ASIO driver and start the check. Inputs 1 and 2 become left and right. Play a loud section, adjust the tape player's volume and interface gains, then reset the peak check after each adjustment. A suggested peak range of **−18 to −6 dBFS** leaves room for louder passages; it is guidance, not automatic gain control. A difference over 6 dB prompts a connection/gain check, since some recordings also have natural stereo differences.
+Open **Record**, find your audio inputs, select the interface's ASIO driver and start the check. Inputs 1 and 2 become left and right. Play a loud section, adjust the tape player's volume and interface gains, then reset the peak check after each adjustment. A suggested peak range of **−18 to −6 dBFS** leaves room for louder passages; it is guidance, not automatic gain control. A difference over 6 dB prompts a connection/gain check, since some recordings also have natural stereo differences.
 
 Capture a fresh **10-second sample** whenever needed and listen through headphones to avoid feedback. Monitoring does not route the input to speakers. Locking requires at least ten seconds of stereo signal without clipping or peaks above −1 dBFS; the recommended target can be overridden by your decision. **Lock in these levels** records your check, not the physical knob positions. No hardware setting is changed. If clipping appears after locking, setup unlocks for another check. The app continues to flag clipping during a take without interrupting it.
 
@@ -34,7 +34,7 @@ Developers can run `pwsh -File scripts/check-capture.ps1` for the optional real-
 
 ## Workflow
 
-1. On Windows, use **Set recording levels** and record a side, or record an untouched WAV with other software. Use a real stereo line input/interface, not an unverified headset microphone input.
+1. On Windows, use **Record** and record a side, or record an untouched WAV with other software. Use a real stereo line input/interface, not an unverified headset microphone input.
 2. Import Side A. Open **Album details** to enter artist/album or find an edition on MusicBrainz. Confirm the cassette against its sleeve and choose the correct medium for multi-cassette releases.
 3. Use **Advanced → Edit track details** to confirm A/B labels. Unknown labels are `?`, never silently split halfway. Track order follows the selected release; remove/re-add a row if the source data is out of order.
 4. If reference durations are available, use **Advanced → Suggest track starts** to enter the first-track offset and suggest cuts. Unknown durations remain unset; exact starts can also be entered in **Edit track details**.
@@ -42,6 +42,23 @@ Developers can run `pwsh -File scripts/check-capture.ps1` for the optional real-
 6. Save an A project. Export after reviewing all starts. Import the B recording, select Side B, check leading silence/cuts, and save a separate B project. A project represents one source recording and selected side; the full album track list is retained for numbering.
 
 Changing A/B changes which track rows are exported, **not** which WAV is loaded. The imported source filename is always shown. Keep original WAVs at their saved paths. Saving a project requires a new filename; existing project files and export folders are protected against overwriting.
+
+## Navigation and progressive disclosure
+
+**Review** and **Record** are the main modes. **Project** holds Import side WAV,
+Open project and Save project copy. Undo/Redo and unsaved state remain visible;
+the same unsaved-change prompts and active-recording guards apply.
+
+Review keeps album lookup and bulk editing collapsed. Record shows controls
+when they become usable: sample listening after a sample exists, its stop action
+during playback, and the take controls after levels are accepted. **Input details**
+retains driver/channel/format information, live and held peak measurements,
+clipping counts, elapsed check time and disconnect. Clipping warnings and lock
+requirements remain visible even with this section closed. Capture format,
+commands, state and file-protection behavior are unchanged.
+
+Export summarizes the selected side, number of tracks and source audio format
+in a labeled block before the existing verified-FLAC export action.
 
 ## Reviewing and correcting cuts
 

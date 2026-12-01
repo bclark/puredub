@@ -416,10 +416,12 @@ impl Setup {
     }
     pub fn ui(&mut self, ui: &mut egui::Ui) {
         egui::ScrollArea::vertical().show(ui, |ui| {
-            ui.heading("Set recording levels");
-            ui.label("Play a loud section of your tape. Adjust the player volume and the gain on your audio interface.");
-            ui.label("Choose the driver for your connected audio interface—for example, Focusrite USB ASIO for a Scarlett.");
-            ui.small("Windows ASIO · inputs 1 + 2 · stereo · 24-bit / 48 kHz. No automatic gain or processing.");
+            ui.heading(if self.mode=="record" {"Recording side"} else if self.locked {"Ready to record"} else {"Set recording levels"});
+            if !self.connected {
+                ui.label("Choose the driver for your connected audio interface—for example, Focusrite USB ASIO for a Scarlett.");
+            } else if !self.locked && self.mode!="record" {
+                ui.label("Play a loud section of your tape. Adjust the player volume and the gain on your audio interface.");
+            }
             ui.add_space(12.0);
             if self.session.is_none() && ui.button("Find audio inputs").clicked() {
                 self.error = None; self.note = "Finding installed ASIO inputs…".into();
@@ -428,9 +430,10 @@ impl Setup {
             if self.session.is_some() && !self.connected {
                 ui.add_enabled_ui(!self.connecting, |ui| {
                     ui.horizontal_wrapped(|ui| {
+                        let label=ui.label("Audio interface");
                         egui::ComboBox::from_id_salt("capture_device").selected_text(if self.driver.is_empty() { "Choose input" } else { &self.driver }).show_ui(ui, |ui| {
                             for name in &self.drivers { ui.selectable_value(&mut self.driver, name.clone(), name); }
-                        });
+                        }).response.labelled_by(label.id);
                         if ui.add_enabled(!self.driver.is_empty(), egui::Button::new("Start level check")).clicked() {
                             self.connecting = true; self.note = "Connecting to inputs 1 and 2…".into();
                             self.command(serde_json::json!({"kind":"connect","driver":self.driver}));
@@ -439,34 +442,37 @@ impl Setup {
                 });
             }
             if self.connected {
-                ui.label(format!("{} · {}",self.driver,self.channels.join(" / ")));
+                ui.label(RichText::new(format!("Input: {}",self.driver)).strong());
                 ui.add_space(10.0);
                 for (ch,label) in ["Left / input 1", "Right / input 2"].iter().enumerate() {
                     let value = db(self.levels.current[ch]);
                     let peak = db(self.levels.peaks[ch]);
-                    ui.horizontal_wrapped(|ui| { ui.label(*label); ui.monospace(format!("Live {value:.1} dBFS · Since reset peak {peak:.1} dBFS")); });
+                    ui.horizontal_wrapped(|ui| { ui.label(*label); ui.monospace(format!("Live {value:.1} dBFS")); });
                     meter(ui,value,peak);
                 }
                 ui.small("Target peaks −18 to −6 dBFS    ·    More headroom above −6    ·    Clipping at 0");
                 ui.add_space(10.0);
                 let (advice,color)=guidance(self.levels.peaks,self.levels.clipped,self.levels.seconds);
                 ui.colored_label(color, advice);
-                ui.monospace(format!("Since reset: {} · Clipped samples L {} / R {}",elapsed(self.levels.seconds),self.levels.clipped[0],self.levels.clipped[1]));
+                if self.mode!="record" {
                 ui.add_enabled_ui(!self.capturing() && !self.locked, |ui| {
                     if ui.button("Reset peak check after adjusting").clicked() {
                         self.levels = Update::default(); self.command(serde_json::json!({"kind":"reset"}));
                     }
                 });
+                }
+                if self.mode!="record" {
                 ui.separator();
+                ui.label(RichText::new("Check the sound").strong());
                 ui.horizontal_wrapped(|ui| {
-                    if ui.add_enabled(!self.capturing() && !self.locked,egui::Button::new("Capture 10-second sample")).clicked() {
+                    if !self.locked && ui.add_enabled(!self.capturing() && !self.locked,egui::Button::new("Capture 10-second sample")).clicked() {
                         self.stop_preview();
                         let path=self.session.as_ref().unwrap().root.join(format!("sample-{}.wav",std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
                         self.pending=true; self.sample=None;
                         self.command(serde_json::json!({"kind":"sample","path":path}));
                     }
-                    if ui.add_enabled(self.sample.is_some() && !self.capturing(),egui::Button::new("Listen to sample")).clicked() && let Err(e)=self.preview() { self.error=Some(e); }
-                    if ui.add_enabled(self.sink.as_ref().is_some_and(|s| !s.empty()),egui::Button::new("Stop listening")).clicked() { self.stop_preview(); }
+                    if self.sample.is_some() && ui.add_enabled(self.sample.is_some() && !self.capturing(),egui::Button::new("Listen to sample")).clicked() && let Err(e)=self.preview() { self.error=Some(e); }
+                    if self.sink.as_ref().is_some_and(|s| !s.empty()) && ui.add_enabled(self.sink.as_ref().is_some_and(|s| !s.empty()),egui::Button::new("Stop listening")).clicked() { self.stop_preview(); }
                 });
                 if self.mode == "sample" { ui.label(format!("Recording sample… {:.1} / 10s",self.levels.writing_seconds)); }
                 ui.add_space(12.0);
@@ -478,7 +484,6 @@ impl Setup {
                         self.locked_check=Some(serde_json::json!({"driver":self.driver,"channels":self.channels,"rate":48000,"bits":24,"peak_dbfs":self.levels.peaks.map(db),"clipped":self.levels.clipped,"checked_seconds":self.levels.seconds,"target_peak_dbfs":[-18,-6]}));
                         self.note = "Levels locked. Stop the tape and rewind to the beginning. Leave the physical knobs where they are.".into();
                     }
-                    ui.small("Lock remembers this check; it does not control the knobs. Ten seconds is a baseline, not a guarantee for the whole tape.");
                 } else {
                     ui.colored_label(TARGET,"Levels locked · keep your player and interface settings unchanged");
                     ui.label("Stop and rewind the tape. Start the recording below, then press Play when PureDub says it is recording.");
@@ -491,6 +496,7 @@ impl Setup {
                             }
                     });
                 }
+                }
                 if self.mode == "record" {
                     ui.separator();
                     ui.heading(RichText::new("Recording — press Play on your tape player").color(TARGET));
@@ -498,10 +504,33 @@ impl Setup {
                     if let Some(path)=&self.take { ui.small(path.display().to_string()); }
                     if ui.button("Stop and open recording").clicked() { self.pending=true;self.command(serde_json::json!({"kind":"stop"})); }
                 }
+
+            }
+            ui.add_space(16.0);
+            egui::CollapsingHeader::new("Input details").id_salt("capture_input_details").show(ui,|ui| {
+                egui::Grid::new("capture_configuration").num_columns(2).spacing([20.0,8.0]).show(ui,|ui| {
+                    ui.label("Connection");ui.label(if self.connected {"Connected"}else if self.connecting {"Connecting"}else{"Not connected"});ui.end_row();
+                    ui.label("Driver");ui.label(if self.driver.is_empty(){"Not selected"}else{&self.driver});ui.end_row();
+                    ui.label("Inputs");ui.label(if self.channels.is_empty(){"1 + 2".into()}else{self.channels.join(" / ")});ui.end_row();
+                    ui.label("Capture format");ui.label("Stereo · 24-bit / 48 kHz");ui.end_row();
+                    ui.label("Check since reset");ui.monospace(elapsed(self.levels.seconds));ui.end_row();
+                });
+                if self.connected {
+                    ui.add_space(12.0);
+                    egui::Grid::new("capture_measurements").striped(true).num_columns(4).spacing([20.0,8.0]).show(ui,|ui| {
+                        for label in ["Channel","Live (dBFS)","Peak since reset (dBFS)","Clipped samples"] {ui.label(RichText::new(label).strong());}ui.end_row();
+                        for (ch,label) in ["Left / input 1","Right / input 2"].iter().enumerate() {
+                            ui.label(*label);ui.monospace(format!("{:.1}",db(self.levels.current[ch])));ui.monospace(format!("{:.1}",db(self.levels.peaks[ch])));ui.monospace(self.levels.clipped[ch].to_string());ui.end_row();
+                        }
+                    });
                 if ui.add_enabled(!self.capturing(),egui::Button::new("Disconnect input")).clicked() {
                     self.session=None; self.connected=false;self.locked=false;self.locked_check=None;self.levels=Update::default();self.stop_preview();self.note="Input disconnected.".into();
                 }
-            }
+                }
+                ui.add_space(8.0);
+                ui.label("Input path: Windows ASIO. No automatic gain or processing.");
+                ui.label("Lock remembers this check; it does not control the knobs. Ten seconds is a baseline, not a guarantee for the whole tape.");
+            });
             if self.connecting { ui.spinner(); }
             if !self.note.is_empty() { ui.add_space(8.0);ui.label(&self.note); }
             if let Some(error)=&self.error { ui.colored_label(HOT,error); }
