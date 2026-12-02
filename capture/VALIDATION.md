@@ -261,3 +261,24 @@ Bizarre Ride in CD format twice; MusicBrainz returned HTTP 503 both times, so
 live results could not be validated in this pass. The ignored-by-default check
 can be retried with cargo test --locked live_partial_title_without_artist -- --ignored.
 Windows compilation succeeds. No real project or recording was modified.
+
+## Track row alignment and length wording — December 1, 2026
+
+Track tables now use consistent 28-pixel controls and matching row heights,
+fixed number/side/length/action columns, and a title width calculated from the
+remaining pane width. Headers align with their field edges. Remove is a full
+row-height button; side dropdowns and numeric fields share the same vertical
+spacing. Compact layouts keep labeled rows. Title, side, length, start, selection
+and remove callbacks remain bound to the same project state.
+
+Reference (s) is renamed Track length (s). Helper text and numeric-field tooltip
+explain that this is the published release length used for cut suggestions,
+not a measured start/boundary. Millisecond precision and Unknown/zero behavior
+are unchanged.
+
+Native verification used a labeled synthetic WAV with 16 tracks, unknown sides
+and representative fractional-second lengths. Verified row bounds, aligned
+headers, and readable title/length/Remove columns at 100% and 110% zoom. The
+user's unsaved lookup/capture session was not edited. Nine offline tests and
+Clippy with warnings denied pass; the opt-in live MusicBrainz test was not run.
+Windows compilation succeeds. No capture, project save or export was performed.

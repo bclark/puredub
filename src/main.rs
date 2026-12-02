@@ -1052,18 +1052,28 @@ impl PureDub {
     }
     fn track_details(&mut self, ui: &mut egui::Ui) {
         let identifying = self.step == Step::Identify;
+        let row_height = 28.0;
+        ui.spacing_mut().interact_size.y = row_height;
+        ui.spacing_mut().button_padding = egui::vec2(8.0, 4.0);
         if identifying {
             ui.label(format!("{} tracks · all sides", self.project.tracks.len()));
         } else {
             ui.checkbox(&mut self.all_tracks, "All album tracks");
         }
         ui.separator();
-        ui.small(if identifying {"Assign sides from the sleeve. Reference durations can be Unknown; cuts come later in Review."}else{"Start is the position in this WAV. Reference duration can be Unknown."});
+        ui.small(if identifying {"Assign sides from the sleeve. Track lengths come from the selected release and help suggest cuts; Unknown is okay."}else{"Start is the position in this WAV. Track length comes from the selected release, not a measurement of this recording."});
         let mut remove = None;
         let mut choose = None;
         let compact = ui.available_width() < if identifying { 540.0 } else { 760.0 };
-        let title_width =
-            (ui.available_width() - if identifying { 280.0 } else { 430.0 }).clamp(120.0, 500.0);
+        let title_width = (ui.available_width()
+            - if compact {
+                140.0
+            } else if identifying {
+                344.0
+            } else {
+                457.0
+            })
+        .max(100.0);
         let scroll_id = ("tracks", self.project.side.clone(), self.all_tracks);
         let reveal = if identifying {
             std::mem::take(&mut self.reveal_selected)
@@ -1073,6 +1083,7 @@ impl PureDub {
         let mut rows = |ui: &mut egui::Ui| {
             egui::Grid::new(("track_table", compact, identifying))
                 .striped(true)
+                .min_row_height(row_height)
                 .num_columns(if compact {
                     2
                 } else if identifying {
@@ -1083,13 +1094,17 @@ impl PureDub {
                 .spacing([8.0, if identifying { 4.0 } else { 6.0 }])
                 .show(ui, |ui| {
                     if !compact {
-                        for title in ["Track", "Side", "Title", "Reference (s)"] {
-                            ui.label(title);
-                        }
+                        let mut headings=vec![("Track",44.0),("Side",60.0),("Title",title_width),("Track length (s)",128.0)];
                         if !identifying {
-                            ui.label("Start");
+                            headings.push(("Start",105.0));
                         }
-                        ui.label("");
+                        headings.push(("",76.0));
+                        for (title,width) in headings {
+                            ui.allocate_ui_with_layout(egui::vec2(width,row_height),egui::Layout::left_to_right(egui::Align::Center),|ui| {
+                                ui.set_min_size(egui::vec2(width,row_height));
+                                ui.label(title);
+                            });
+                        }
                         ui.end_row();
                     }
                     for (i, t) in self.project.tracks.iter_mut().enumerate() {
@@ -1099,8 +1114,7 @@ impl PureDub {
                         if compact {
                             ui.label("Track");
                         }
-                        let selected =
-                            ui.selectable_label(self.selected == i, format!("{:02}", i + 1));
+                        let selected = ui.add_sized([44.0,row_height],egui::Button::selectable(self.selected == i, format!("{:02}", i + 1)));
                         if selected.clicked() {
                             choose = Some(i);
                         }
@@ -1113,7 +1127,7 @@ impl PureDub {
                         }
                         let response = egui::ComboBox::from_id_salt(("side", i))
                             .selected_text(&t.side)
-                            .width(40.0)
+                            .width(60.0)
                             .show_ui(ui, |ui| {
                                 for side in ["A", "B", "?"] {
                                     ui.selectable_value(&mut t.side, side.into(), side);
@@ -1132,16 +1146,16 @@ impl PureDub {
                             ui.label("Title");
                         }
                         let response = ui.add_sized(
-                            [title_width, if identifying { 24.0 } else { 28.0 }],
+                            [title_width, row_height],
                             egui::TextEdit::singleline(&mut t.title).id_salt(("title", i)),
                         );
                         name_edit(&response, &t.title, format!("Track {:02} title", i + 1));
                         if compact {
                             ui.end_row();
-                            ui.label("Reference (s)");
+                            ui.label("Track length (s)");
                         }
                         let mut seconds = t.length_ms.unwrap_or(0) as f64 / 1000.0;
-                        let response = ui.add(
+                        let response = ui.add_sized([128.0,row_height],
                             egui::DragValue::new(&mut seconds)
                                 .range(0.0..=7200.0)
                                 .speed(0.1)
@@ -1153,13 +1167,13 @@ impl PureDub {
                                         format!("{v:.3}")
                                     }
                                 }),
-                        );
+                        ).on_hover_text("Published track length in seconds, used to suggest cuts. It is not measured from your recording. Zero means Unknown.");
                         response.widget_info(|| {
                             egui::WidgetInfo::labeled(
                                 egui::WidgetType::DragValue,
                                 ui.is_enabled(),
                                 format!(
-                                    "Track {:02} reference duration in seconds; zero means unknown",
+                                    "Track {:02} published length in seconds; zero means unknown",
                                     i + 1
                                 ),
                             )
@@ -1177,7 +1191,7 @@ impl PureDub {
                                 ui.label("Start");
                             }
                             let response = ui.add_sized(
-                                [105.0, 28.0],
+                                [105.0, row_height],
                                 egui::TextEdit::singleline(&mut t.start).id_salt(("start", i)),
                             );
                             name_edit(
@@ -1200,7 +1214,7 @@ impl PureDub {
                             ui.label("");
                         }
                         if ui
-                            .small_button("Remove")
+                            .add_sized([76.0,row_height],egui::Button::new("Remove"))
                             .on_hover_text(
                                 "Remove this track. Undo restores the row and its timing.",
                             )
