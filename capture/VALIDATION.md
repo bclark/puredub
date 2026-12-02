@@ -145,3 +145,140 @@ controls. No project edits, playback, capture, or exports were initiated.
 Body and semantic text colors exceed 4.5:1 against the workspace (calculated
 contrast); this is not a full accessibility audit. Six tests and Clippy with
 warnings denied pass; Windows preview compilation succeeds.
+
+## CD metadata fallback — December 1, 2026
+
+Desktop Album details now offers explicit Search cassettes and Try CD track list
+requests using the existing rate-limited MusicBrainz client. Results and medium
+buttons identify their format. CD imports retain titles and available lengths,
+leave starts empty, and force all sides to ?; All album tracks is enabled so
+users can assign sides from the cassette sleeve. Existing years are preserved
+for CD references. Starting a new search or loading another edition clears old
+medium choices. Replacement confirmation and Undo remain in place.
+
+Live native verification searched the Pharcyde album in a separate synthetic
+one-second WAV/empty-track fixture. MusicBrainz returned ten CD editions; one
+loaded a 16-track medium. Import and the Advanced editor exposed titles,
+reference durations (including 41.826 and 273.613 seconds), unknown sides and
+empty starts. No real project was edited or saved. Offline tests cover mixed
+format filtering, absent durations, forced unknown CD sides, empty search
+messages and preservation of the cassette year. Seven tests, formatting, Clippy
+with warnings denied, and Windows compilation pass. Network failures and the
+replacement-confirmation dialog were not exercised anew.
+
+## Five-screen desktop workflow — December 1, 2026
+
+Identify, Set levels, Choose output, Record, and Review & save now have separate
+screens, a numbered step bar and persistent Back/Continue controls. Identify owns
+cassette/vinyl lookup, CD reference fallback and manual tracks. Vinyl lookup
+accepts generic and sized vinyl formats. Existing WAVs skip capture steps;
+opened projects enter Review. Continue from levels requires an accepted check;
+Record requires accepted levels and a destination, and sample/take activity
+locks navigation. Returning through screens preserves metadata and output choices.
+Output settings are session state and must be chosen again after reopening.
+
+Choose output offers lossless FLAC or MP3 at 192/256/320 kbps and a destination.
+MP3 accepts 32/44.1/48 kHz WAVs, streams 8192 frames per chunk, converts 24-bit PCM
+to 16-bit for LAME, flushes each independent track, writes its delay/padding
+header and ID3 metadata, then decodes to check channels/rate/duration. This is
+lossy structural validation, not PCM equality. FLAC continues to use core's
+sample-by-sample verification. Successful exports include a project copy;
+MP3 also includes an output-settings manifest. Sources and existing exports are
+protected; incomplete output is retained with its location in the error.
+
+Native checks covered fresh Identify, Set levels with disabled Continue before
+acceptance, FLAC/MP3 output controls, and an opened synthetic project in Review
+with levels/recording marked skipped and export disabled until a destination
+is chosen. The retained waveform, audition, timing and save controls were
+visible. No real capture or real album export was started. Record's ready,
+pending and active paths were checked in source and existing readiness tests;
+new hardware capture and full keyboard/screen-reader audits remain unperformed.
+
+Nine tests pass, including import/capture routing, navigation guards, output
+choice preservation, vinyl/CD media filtering, and streamed mono 16-bit/stereo
+24-bit MP3 export with tag inspection, decode validation and overwrite refusal.
+Formatting and Clippy with warnings denied pass. Windows preview compilation
+succeeds. Dependency notices and encoder license texts are included in the repo.
+
+## Identify layout and scrolling — December 1, 2026
+
+Identify now uses two width-aware panes: album lookup and all album tracks with
+side assignments. Each pane owns one scroll area; nested release/table scrollers
+and the enclosing page scroller are removed from this desktop layout. Below
+900 logical pixels, both sections share one stacked scroll area. Source/import
+controls use compact rows, metadata fields fill their pane, and timing fields
+remain in Review. Selected-track reveal is consumed once in Identify so it
+cannot repeatedly pull manual scrolling back to the selected row. Loaded medium
+actions precede the alternative editions, which collapse under Change edition.
+
+Native checks used the real 16-track metadata with an explicitly synthetic WAV
+fixture. Verified populated side-by-side panes, larger visible track coverage,
+independent track scrolling while the form stayed in place, and column layouts
+through 130% zoom. At 140%, the sections stacked under one scroller while Continue
+remained visible. Existing source/project files were untouched. No new provider
+requests, captures or exports were made for this layout check. New edition-choice
+placement was checked in source; live provider import was not repeated.
+
+Nine existing tests, formatting, Clippy with warnings denied, and Windows
+compilation pass. The final preview was also opened with the saved Side B
+project so Bryan can try the populated Identify layout.
+
+## Separate final validation and saving — December 1, 2026
+
+The workflow now has six screens. Step 5 is Review tracks; its waveform,
+audition, timing and Advanced controls remain there. Export/save content moves
+to Step 6, Validate & save, reached through a fixed Continue action. The final
+screen checks cut ranges, displays the selected output/destination and retains
+project saving and verified export. Invalid or missing cut ranges disable
+export and give a path back to Review. Back from Save returns to Review while
+preserving edits and output choices.
+
+Native checks with the synthetic two-track fixture confirmed that the primary
+Review controls and Continue action were visible without scrolling to an
+export panel. The separate final screen showed cut readiness, source/output
+summary, save controls, and a disabled export when no destination was selected.
+A small height adjustment then reserved more room below the Review panes.
+The saved real Side B project was opened in the final build for Bryan to try.
+No project files were saved, exports written, or hardware recordings started.
+Nine tests, formatting, Clippy with warnings denied, and Windows builds pass;
+route assertions now cover Review to Save and Save back to Review for both
+new recordings and imported WAVs. Small-window/expanded-Advanced layouts can
+still need scrolling; save controls no longer contribute to Review height.
+
+## Partial-title lookup — December 1, 2026
+
+Album lookup now accepts an album title or artist individually; the artist is
+optional. The album field leads the form with partial-wording examples. Results
+retain and show the credited artist. A successful release lookup fills the full
+selected title/artist so search phrases do not become final export tags. The
+provider's existing quoted-word/phrase matching and request pacing are unchanged;
+this does not add arbitrary within-word wildcard matching or automatic requests
+on each keystroke.
+
+Nine offline tests and Clippy pass. The session test verifies full title/artist
+population and retained cassette year. An opt-in live title-only test searched
+Bizarre Ride in CD format twice; MusicBrainz returned HTTP 503 both times, so
+live results could not be validated in this pass. The ignored-by-default check
+can be retried with cargo test --locked live_partial_title_without_artist -- --ignored.
+Windows compilation succeeds. No real project or recording was modified.
+
+## Track row alignment and length wording — December 1, 2026
+
+Track tables now use consistent 28-pixel controls and matching row heights,
+fixed number/side/length/action columns, and a title width calculated from the
+remaining pane width. Headers align with their field edges. Remove is a full
+row-height button; side dropdowns and numeric fields share the same vertical
+spacing. Compact layouts keep labeled rows. Title, side, length, start, selection
+and remove callbacks remain bound to the same project state.
+
+Reference (s) is renamed Track length (s). Helper text and numeric-field tooltip
+explain that this is the published release length used for cut suggestions,
+not a measured start/boundary. Millisecond precision and Unknown/zero behavior
+are unchanged.
+
+Native verification used a labeled synthetic WAV with 16 tracks, unknown sides
+and representative fractional-second lengths. Verified row bounds, aligned
+headers, and readable title/length/Remove columns at 100% and 110% zoom. The
+user's unsaved lookup/capture session was not edited. Nine offline tests and
+Clippy with warnings denied pass; the opt-in live MusicBrainz test was not run.
+Windows compilation succeeds. No capture, project save or export was performed.

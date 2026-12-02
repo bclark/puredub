@@ -4,68 +4,84 @@
 
 ![PureDub icon](assets/puredub.png)
 
-A Rust desktop workbench for turning commercially released cassette recordings into named, tagged lossless tracks. Open source under MIT. Original icon artwork is also MIT-licensed; dependency licenses remain their own.
+A Rust desktop workbench for turning cassette and vinyl recordings into named, tagged FLAC archives or MP3 listening files. Application source and original artwork are MIT-licensed; dependency licenses remain their own. See [THIRD_PARTY.md](THIRD_PARTY.md), including the LGPL MP3 encoder components.
 
 ## Current preview: 0.1.0
 
 - Windows/macOS GUI built with egui/eframe in Rust; Windows ASIO capture uses a bundled NAudio helper.
 - Windows recording setup: live left/right peak meters, clipping and balance guidance, repeatable 10-second listening samples, manual level lock, and untouched stereo 24-bit/48 kHz WAV recording.
-- Search MusicBrainz cassette editions and choose the exact cassette medium.
+- Search MusicBrainz cassette or vinyl editions, or use a CD track list as a reference when the edition is missing.
 - Import mono/stereo 16-bit or 24-bit integer PCM WAV (8–192 kHz, RIFF WAV up to approximately 4 GiB; FLAC export through 96 kHz).
 - Waveform navigation and 10-second playback; audition across a proposed cut.
 - Editable titles, durations, side assignments and millisecond start positions.
 - Suggest boundaries from published durations, optionally searching ±8 seconds for a sustained quiet region. Suggestions always need listening review.
 - Save/reopen a side project, referencing the original recording. Unsaved edits are marked, with a save/discard/cancel prompt before switching recordings, opening projects or closing. Failed loads preserve the current session.
-- Export one side to a **new** folder of numbered FLAC files with artist, album, year and track tags. No overwrites, processing, resampling or fades. Failed exports retain partial files and explain where they are.
+- Export one side to a **new** folder of numbered, tagged FLAC or MP3 files with a project copy. FLAC is verified sample by sample; lossy MP3 is decoded to check format and duration. No overwrites, normalization, resampling or fades. Failed exports retain partial files and explain where they are.
 
 Album artwork retrieval, fingerprinting, float-WAV/FLAC import, zoomable waveform and signed installers are not implemented yet. Live capture currently requires Windows and an installed ASIO interface driver with two inputs at 48 kHz. macOS and Android still use WAV import. This is an early preview, not a production archival tool.
 
 ## Recording level setup (Windows)
 
-Open **Record**, find your audio inputs, select the interface's ASIO driver and start the check. Inputs 1 and 2 become left and right. Play a loud section, adjust the tape player's volume and interface gains, then reset the peak check after each adjustment. A suggested peak range of **−18 to −6 dBFS** leaves room for louder passages; it is guidance, not automatic gain control. A difference over 6 dB prompts a connection/gain check, since some recordings also have natural stereo differences.
+Open **Set levels**, find your audio inputs, select the interface's ASIO driver and start the check. Inputs 1 and 2 become left and right. Play a loud section, adjust the player's volume and interface gains, then reset the peak check after each adjustment. A suggested peak range of **−18 to −6 dBFS** leaves room for louder passages; it is guidance, not automatic gain control. A difference over 6 dB prompts a connection/gain check, since some recordings also have natural stereo differences.
 
 Capture a fresh **10-second sample** whenever needed and listen through headphones to avoid feedback. Monitoring does not route the input to speakers. Locking requires at least ten seconds of stereo signal without clipping or peaks above −1 dBFS; the recommended target can be overridden by your decision. **Lock in these levels** records your check, not the physical knob positions. No hardware setting is changed. If clipping appears after locking, setup unlocks for another check. The app continues to flag clipping during a take without interrupting it.
 
-Once locked, stop and rewind the tape. Choose a new WAV filename with **Start side recording**; wait for **Recording — press Play** before starting the tape. **Stop and open recording** finalizes the WAV and opens it for editing, with the normal unsaved-project prompt. A take stops automatically after two hours, below the standard RIFF WAV size limit. Existing files are protected. The adjacent `.levels.json` stores the pre-recording level check. It does not certify the levels of the entire take.
+Once locked, continue to **Choose output**, then **Record**. Stop and rewind the tape or cue the record. Choose a new WAV filename with **Start side recording**; wait for **Recording — start playback now** before starting playback. **Stop and open recording** finalizes the WAV and opens Review tracks, with the normal unsaved-project prompt. A take stops automatically after two hours, below the standard RIFF WAV size limit. Existing files are protected. The adjacent `.levels.json` stores the pre-recording level check. It does not certify the levels of the entire take.
 
 The helper and NAudio 1.10.0 .NET Framework assembly are embedded in the executable and extracted into a unique local temporary directory. It uses Windows PowerShell 5.1 and .NET Framework included with Windows; no PowerShell 7 installation is needed. It does not download or install software at runtime. Test samples remain there for this session; side recordings go to your chosen destination. Disconnects and buffer overruns stop capture with an error and finalize the partial WAV; disk errors retain any partial file and attempt to finalize its header. Do not unplug the interface or change driver settings while recording. Capture is local; no audio is uploaded. NAudio 1.10.0's Microsoft Public License is in `capture/vendor/NAudio-LICENSE.txt`.
 
 Developers can run `pwsh -File scripts/check-capture.ps1` for the optional real-interface check. The test runner uses PowerShell 7; the app helper uses built-in Windows PowerShell. It captures a 10-second sample and a short take into a fresh temporary directory and checks stereo format, finalization and overwrite protection. See [capture/VALIDATION.md](capture/VALIDATION.md) for the checked scope.
 
-## Workflow
+## Six-screen workflow
 
-1. On Windows, use **Record** and record a side, or record an untouched WAV with other software. Use a real stereo line input/interface, not an unverified headset microphone input.
-2. Import Side A. Open **Album details** to enter artist/album or find an edition on MusicBrainz. Confirm the cassette against its sleeve and choose the correct medium for multi-cassette releases.
-3. Use **Advanced → Edit track details** to confirm A/B labels. Unknown labels are `?`, never silently split halfway. Track order follows the selected release; remove/re-add a row if the source data is out of order.
-4. If reference durations are available, use **Advanced → Suggest track starts** to enter the first-track offset and suggest cuts. Unknown durations remain unset; exact starts can also be entered in **Edit track details**.
-5. Select a track, listen across its cut, and move its start earlier/later. **Advanced → Fine adjustment** provides exact `m:ss.sss` timing and **Set cut at cursor**. Use **First track begins** on the first track and **Side ends** on the last to trim blank lead-in/tail.
-6. Save an A project. Export after reviewing all starts. Import the B recording, select Side B, check leading silence/cuts, and save a separate B project. A project represents one source recording and selected side; the full album track list is retained for numbering.
+1. **Identify** — Choose cassette/vinyl and a new recording or existing WAV. Enter album details, search for the edition, or use a CD reference. Confirm the track list and assign A/B from the sleeve in Track list & sides. Unknown labels remain `?`.
+2. **Set levels** — Connect the input, check loud passages, listen to repeatable samples, and accept the levels. Continue requires a valid level lock.
+3. **Choose output** — Pick FLAC or MP3, MP3 quality (192/256/320 kbps), and a destination. MP3 accepts 32/44.1/48 kHz source WAVs; 24-bit input is converted to 16-bit before lossy encoding. No automatic gain, noise reduction or normalization is applied.
+4. **Record** — Follow the rewind/cue checklist, start a new WAV, then press Play only when the recording message appears. Navigation is locked during a sample or take. Stop finalizes the WAV and opens Review tracks.
+5. **Review tracks** — Suggest cuts under Advanced when reference durations are available, then audition each boundary. Check titles, side assignments and leading/trailing trims. Continue using the fixed button at the bottom.
+6. **Validate & save** — Check cut readiness, output format and destination. Save a project copy or export, validate and save the tracks. A successful export includes a project copy; existing exports are protected. Back returns to track review without losing edits.
+
+The numbered step bar and Back/Continue preserve work. Existing WAVs skip levels and recording; opened projects go directly to Review tracks. Output settings can be changed before export. Settings persist while moving between screens in the current session; reopening a project requires choosing the destination and output again.
 
 Changing A/B changes which track rows are exported, **not** which WAV is loaded. The imported source filename is always shown. Keep original WAVs at their saved paths. Saving a project requires a new filename; existing project files and export folders are protected against overwriting.
 
+Album lookup accepts a few complete words from the title (for example **Bizarre Ride**); the full title is not required. Artist is optional and narrows the results. Search is explicit, not sent on every keystroke. Results show artist and edition details; choosing a successfully loaded result fills the full title and artist for tags. MusicBrainz matches words/phrases rather than arbitrary fragments inside a word; see its [release search documentation](https://musicbrainz.org/doc/MusicBrainz_API/Search/ReleaseSearch).
+
+If **Search cassettes** cannot find your edition, choose **Try CD track list**.
+CD results are labeled as references: titles, order, bonus tracks and lengths
+may differ from your cassette. Select a CD edition and use its medium to import
+titles and available reference durations. Missing lengths stay Unknown; starts
+stay unset, and all CD tracks have side `?`. In **Identify > Track list & sides**
+(or **Review tracks > Advanced > Edit track details**),
+All album tracks is enabled for this import: assign A/B from the cassette sleeve
+and check the order before suggesting cuts. Existing cassette years are retained
+when loading a CD reference. Replacing an existing track list still requires
+confirmation and is reversible with Undo.
+
 ## Navigation and progressive disclosure
 
-**Review** and **Record** are the main modes. **Project** holds Import side WAV,
+The five-step bar is the main navigation. **Project** holds Import side WAV,
 Open project and Save project copy. Undo/Redo and unsaved state remain visible;
 the same unsaved-change prompts and active-recording guards apply.
 
-Review keeps album lookup and bulk editing collapsed. Record shows controls
+Identify shows Album lookup beside Track list & sides, each with one full-height scroll area. Narrow windows use one stacked scroll area. Cut timing stays in Review. Set levels shows controls
 when they become usable: sample listening after a sample exists, its stop action
-during playback, and the take controls after levels are accepted. **Input details**
+during playback. Record owns the take controls after levels are accepted. **Input details**
 retains driver/channel/format information, live and held peak measurements,
 clipping counts, elapsed check time and disconnect. Clipping warnings and lock
 requirements remain visible even with this section closed. Capture format,
 commands, state and file-protection behavior are unchanged.
 
 Export summarizes the selected side, number of tracks and source audio format
-in a labeled block before the existing verified-FLAC export action.
+in a labeled block before the selected-format export action. FLAC retains its
+sample comparison; MP3 is checked by decoding format and duration.
 
 ## Reviewing and correcting cuts
 
 Opening a side project selects its first track and shows only that side's rows,
 while retaining album track numbers (for example 09–16 on Side B). The current
 side's track list sits beside the selected-cut waveform. Album metadata and
-MusicBrainz lookup are inside **Album details** instead of a permanent sidebar.
+MusicBrainz lookup live on **Identify**. **Edit album details** returns there.
 Selecting another side does not load another WAV. The recording filename stays
 visible.
 

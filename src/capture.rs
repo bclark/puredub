@@ -351,7 +351,7 @@ impl Setup {
         }
         saved
     }
-    fn stop_preview(&mut self) {
+    pub(crate) fn stop_preview(&mut self) {
         if let Some(sink) = self.sink.take() {
             sink.stop();
         }
@@ -417,20 +417,25 @@ impl Setup {
         }
         "Baseline check complete. Listen to a sample and lock when you are happy; the target range is a recommendation.".into()
     }
-    pub fn ui(&mut self, ui: &mut egui::Ui) {
+    pub fn ready(&self) -> bool {
+        self.connected && self.locked && !self.capturing()
+    }
+    pub fn ui(&mut self, ui: &mut egui::Ui, recording_screen: bool) {
         egui::ScrollArea::vertical().show(ui, |ui| {
-            ui.heading(if self.mode=="record" {"Recording side"} else if self.locked {"Ready to record"} else {"Set recording levels"});
+            ui.heading(if recording_screen {"Record side"} else {"Set recording levels"});
+            if recording_screen && self.pending {ui.spinner();ui.label("Preparing the recording… Keep the player stopped until the recording message appears.");}
+            if recording_screen && !self.ready() && !self.capturing() {ui.colored_label(CAUTION,"Return to Set levels to connect the input and accept a fresh level check.");}
             if !self.connected {
                 ui.label("Choose the driver for your connected audio interface—for example, Focusrite USB ASIO for a Scarlett.");
             } else if !self.locked && self.mode!="record" {
-                ui.label("Play a loud section of your tape. Adjust the player volume and the gain on your audio interface.");
+                ui.label("Play a loud section of your recording. Adjust the player volume and the gain on your audio interface.");
             }
             ui.add_space(12.0);
-            if self.session.is_none() && ui.button("Find audio inputs").clicked() {
+            if !recording_screen && self.session.is_none() && ui.button("Find audio inputs").clicked() {
                 self.error = None; self.note = "Finding installed ASIO inputs…".into();
                 match Session::start() { Ok(s) => self.session = Some(s), Err(e) => self.fail(e) }
             }
-            if self.session.is_some() && !self.connected {
+            if !recording_screen && self.session.is_some() && !self.connected {
                 ui.add_enabled_ui(!self.connecting, |ui| {
                     ui.horizontal_wrapped(|ui| {
                         let label=ui.label("Audio interface");
@@ -457,14 +462,14 @@ impl Setup {
                 ui.add_space(10.0);
                 let (advice,color)=guidance(self.levels.peaks,self.levels.clipped,self.levels.seconds);
                 ui.colored_label(color, advice);
-                if self.mode!="record" {
+                if !recording_screen && self.mode!="record" {
                 ui.add_enabled_ui(!self.capturing() && !self.locked, |ui| {
                     if ui.button("Reset peak check after adjusting").clicked() {
                         self.levels = Update::default(); self.command(serde_json::json!({"kind":"reset"}));
                     }
                 });
                 }
-                if self.mode!="record" {
+                if !recording_screen && self.mode!="record" {
                 ui.separator();
                 ui.label(RichText::new("Check the sound").strong());
                 ui.horizontal_wrapped(|ui| {
@@ -485,24 +490,28 @@ impl Setup {
                     if ui.add_enabled(allowed,egui::Button::new(RichText::new("Lock in these levels").color(TARGET))).on_hover_text("Your choice after a 10-second check with stereo signal and no clipping. The target range is a recommendation.").clicked() {
                         self.locked = true; self.stop_preview();
                         self.locked_check=Some(serde_json::json!({"driver":self.driver,"channels":self.channels,"rate":48000,"bits":24,"peak_dbfs":self.levels.peaks.map(db),"clipped":self.levels.clipped,"checked_seconds":self.levels.seconds,"target_peak_dbfs":[-18,-6]}));
-                        self.note = "Levels locked. Stop the tape and rewind to the beginning. Leave the physical knobs where they are.".into();
+                        self.note = "Levels locked. Stop and rewind the tape or cue the record. Leave the physical knobs where they are.".into();
                     }
                 } else {
                     ui.colored_label(TARGET,"Levels locked · keep your player and interface settings unchanged");
-                    ui.label("Stop and rewind the tape. Start the recording below, then press Play when PureDub says it is recording.");
+                    ui.label("Continue to Choose output. Before recording, stop and rewind the tape or cue the record.");
                     ui.horizontal_wrapped(|ui| {
                         if ui.add_enabled(!self.capturing(),egui::Button::new("Adjust levels again")).clicked() { self.locked=false;self.locked_check=None;self.command(serde_json::json!({"kind":"reset"})); }
-                        if ui.add_enabled(!self.capturing(),egui::Button::new(RichText::new("Start side recording…").color(TARGET))).clicked()
-                            && let Some(path)=rfd::FileDialog::new().set_title("Save untouched side recording").set_file_name("cassette-side.wav").add_filter("PCM WAV", &["wav"]).save_file() {
-                                self.stop_preview();self.pending=true;self.take=Some(path.clone());
-                                self.command(serde_json::json!({"kind":"record","path":path}));
-                            }
                     });
                 }
                 }
+                if recording_screen && self.mode!="record" {
+                    ui.label("1. Stop and rewind the tape, or cue the record. Keep the player stopped.");
+                    ui.label("2. Start recording and choose a new WAV filename. Wait for the recording message, then press Play.");
+                        if ui.add_enabled(self.ready(),egui::Button::new(RichText::new("Start side recording…").color(TARGET))).clicked()
+                            && let Some(path)=rfd::FileDialog::new().set_title("Save untouched side recording").set_file_name("recording-side.wav").add_filter("PCM WAV", &["wav"]).save_file() {
+                                self.stop_preview();self.pending=true;self.take=Some(path.clone());
+                                self.command(serde_json::json!({"kind":"record","path":path}));
+                            }
+                }
                 if self.mode == "record" {
                     ui.separator();
-                    ui.heading(RichText::new("Recording — press Play on your tape player").color(TARGET));
+                    ui.heading(RichText::new("Recording — start playback now").color(TARGET));
                     ui.monospace(format!("{} elapsed · automatic stop at 2 hours",puredub_core::time(self.levels.writing_seconds)));
                     if let Some(path)=&self.take { ui.small(path.display().to_string()); }
                     if ui.button("Stop and open recording").clicked() { self.pending=true;self.command(serde_json::json!({"kind":"stop"})); }
@@ -533,7 +542,7 @@ impl Setup {
                 }
                 ui.add_space(8.0);
                 ui.label("Input path: Windows ASIO. No automatic gain or processing.");
-                ui.label("Lock remembers this check; it does not control the knobs. Ten seconds is a baseline, not a guarantee for the whole tape.");
+                ui.label("Lock remembers this check; it does not control the knobs. Ten seconds is a baseline, not a guarantee for the whole side.");
             });
             crate::section_focus(&details.header_response,details_key,"Alt+D focuses input details. Tab between controls; Space opens sections.");
             if self.connecting { ui.spinner(); }
@@ -613,8 +622,13 @@ mod tests {
         setup.levels.seconds = 10.0;
         assert!(setup.can_lock());
         assert!(!setup.locked);
+        assert!(!setup.ready());
+        setup.locked = true;
+        assert!(setup.ready());
         setup.pending = true;
         assert!(!setup.can_lock());
+        assert!(!setup.ready());
+        setup.locked = false;
         setup.pending = false;
         setup.levels.clipped[1] = 1;
         assert!(!setup.can_lock());
